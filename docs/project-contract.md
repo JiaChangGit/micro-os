@@ -72,7 +72,7 @@ P0 凍結 boot Image／QEMU profile；P1 凍結 VA／PA、保留區與 PTE 編�
 
 QEMU harness 的 `evidence_kind=qemu_transport`、`semantic_validation=false`；即使 PASS，也只表示退出／marker／panic 等傳輸條件通過。Phase Gate 必須由個案專用 validator 驗證觀察值，產生 `semantic_validation=true` 且 assertions 非空、全部通過的收據。Gate 收據在 `build/reports/gates/<gate_id>.json`，ID 與前置關係以 `config/phases.json` 為準。`phase.py` 只檢查收據與階段順序，不以人工旗標證明功能。
 
-執行 `tools/context.py` 取得當前工作需要的摘要，再按 [phases.md](phases.md) 只讀相關文件。深入除錯時讀 [debugging.md](debugging.md)，複習關鍵問題時讀 [系統問答](interview.md)。
+執行 `tools/context.py` 取得當前工作需要的摘要，再按 [phases.md](phases.md) 只讀相關文件。深入除錯時讀 [debugging.md](debugging.md)，複習關鍵問題時讀 [系統分析與查證](system-analysis.md)。
 
 重啟回歸的 `resource_delta` 只量測頁表頁數相對開機基線的差值，不是整體記憶體用量。guest 已有一般 fault、pending 時 fault、EXIT 與 100 次重啟情境；未遍歷所有 fault 指令位置、128 次上限耗盡或 64-bit wrap。完整測試界線見 [phases.md](phases.md)。
 

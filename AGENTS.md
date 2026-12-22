@@ -1,6 +1,6 @@
 # micro-os
 
-目標：在 WSL2 的 QEMU TCG 上建立單核心 AArch64 微核心，練習 Linux kernel／驅動面試需要的系統分析與除錯。正式範圍在 `docs/project-contract.md`；本機若保留根目錄舊 HTML，僅供參考，不再決定 Phase、API 或功能清單。
+目標：在 WSL2 的 QEMU TCG 上建立單核心 AArch64 微核心，練習 Linux kernel 與驅動程式需要的系統分析與除錯。正式範圍在 `docs/project-contract.md`；本機若保留根目錄舊 HTML，僅供參考，不再決定 Phase、API 或功能清單。
 
 ## 開始工作
 
@@ -22,5 +22,5 @@
 ## 除錯與交付
 
 - 依症狀提出可區分的假設，以 register／事件 trace／狀態不變量縮小範圍；參考 `docs/debugging.md`。
-- 故障注入是驗證方法；真正找到的缺陷才整理成除錯案例。面試依據見 `docs/interview.md`。
+- 故障注入是驗證方法；真正找到的缺陷才整理成除錯案例。分析方法見 `docs/system-analysis.md`。
 - 回報修改、實際指令、結果與未驗證範圍。缺工具標 BLOCKED，未執行標 NOT_RUN，不能推定成功。

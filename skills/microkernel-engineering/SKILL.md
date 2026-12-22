@@ -1,6 +1,6 @@
 ---
 name: microkernel-engineering
-description: "Build, review, and debug the fixed-role AArch64 microkernel in micro-os using phase gates, QEMU evidence, and focused source reading. Use for this project's kernel, tooling, design diagrams, and interview evidence."
+description: "Build, review, and debug the fixed-role AArch64 microkernel in micro-os using phase gates, QEMU evidence, and focused source reading. Use for this project's kernel, tooling, design diagrams, and system analysis."
 ---
 
 # Microkernel Engineering
@@ -24,7 +24,7 @@ description: "Build, review, and debug the fixed-role AArch64 microkernel in mic
 ## 依工作選參考
 
 - MMU、例外、排程、IRQ、IPC、復原：讀專案的 `docs/debugging.md` 中相關段落。
-- 系統分析與真實除錯案例：讀 `docs/interview.md`。故障注入與實際發現的缺陷分開表達。
+- 系統分析與真實除錯案例：讀 `docs/system-analysis.md`。故障注入與實際發現的缺陷分開表達。
 - 教學依實際程式與可重現觀察撰寫，搭配資料流、狀態轉移與呼叫路徑；入口在 `docs/tutorial/README.md`。
 - 工具介面與證據格式：讀 `docs/tooling.md`。Windows 是入口，真正 build／test 在 WSL 執行。
 
