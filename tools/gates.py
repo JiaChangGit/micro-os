@@ -349,27 +349,29 @@ def p5_assertions(log: str, case: str) -> list[dict]:
     return checks
 
 
-def restart_assertions(log: str, minimum: int = 3) -> list[dict]:
+def restart_assertions(log: str, minimum: int = 3, unrecovered: int = 0) -> list[dict]:
+    """unrecovered：最後幾次死亡之後，核心拒絕再重建。"""
     restart = guest_record(log, "RESTART", {"count", "peer_died", "old_token", "masked", "resource_delta"})
     deaths = guest_records(log, "DEATH", {"role", "instance", "epoch", "esr", "far", "masked"})
     rebuilds = guest_records(log, "REBUILD", {"instance", "epoch", "tables"})
     rtc_tasks = [task for task in guest_records(log, "TASK", {"role", "el", "instance"}) if task["role"] == 1]
     count = restart["count"]
+    died = count + unrecovered
     events = [line.split()[0] for line in log.splitlines() if line.startswith(("[DEATH] ", "[REBUILD] "))]
     return [
         assertion("restart_iterations_completed", count >= minimum, expected=minimum, observed=count),
-        assertion("death_and_rebuild_count_matches", len(deaths) == len(rebuilds) == count, expected=count,
+        assertion("death_and_rebuild_count_matches", len(deaths) == died and len(rebuilds) == count, expected={"death": died, "rebuild": count},
                   observed={"death": len(deaths), "rebuild": len(rebuilds)}),
-        assertion("death_precedes_each_rebuild", len(events) == 2 * count
+        assertion("death_precedes_each_rebuild", len(events) == died + count
                   and all(event == ("[DEATH]" if index % 2 == 0 else "[REBUILD]") for index, event in enumerate(events))),
         assertion("instance_and_epoch_advance", all(death["role"] == 1 and death["instance"] == index + 1
                   and death["epoch"] == index + 2 for index, death in enumerate(deaths))
                   and all(rebuild["instance"] == rebuild["epoch"] == index + 2 for index, rebuild in enumerate(rebuilds))),
         assertion("each_rebuilt_instance_entered_el0", len(rtc_tasks) == count + 1
                   and all(task["el"] == 0 and task["instance"] == index + 1 for index, task in enumerate(rtc_tasks))),
-        assertion("waiting_client_observed_each_peer_death", restart["peer_died"] == count),
+        assertion("waiting_client_observed_each_peer_death", restart["peer_died"] == died),
         assertion("stale_reply_rejected_after_each_restart", restart["old_token"] == count),
-        assertion("irq_masked_for_each_restart", restart["masked"] == count
+        assertion("irq_masked_for_each_restart", restart["masked"] == died
                   and all(death["masked"] == 1 for death in deaths)),
         assertion("rebuild_table_count_constant", bool(rebuilds) and rebuilds[0]["tables"] > 0
                   and len({rebuild["tables"] for rebuild in rebuilds}) == 1,
@@ -378,9 +380,25 @@ def restart_assertions(log: str, minimum: int = 3) -> list[dict]:
     ]
 
 
-def recovery_assertions(log: str, minimum: int = 3) -> list[dict]:
+def recovery_assertions(log: str, minimum: int = 3, unrecovered: int = 0) -> list[dict]:
     restart = guest_record(log, "RESTART", {"peer_died"})
-    return [*restart_assertions(log, minimum), *ipc_accounting_assertions(log, restart["peer_died"])]
+    return [*restart_assertions(log, minimum, unrecovered), *ipc_accounting_assertions(log, restart["peer_died"])]
+
+
+def restart_limit_assertions(log: str) -> list[dict]:
+    limit = 128
+    count = guest_record(log, "RESTART", {"count"})["count"]
+    refusals = guest_records(log, "RESTART_LIMIT", {"count", "instance", "epoch"})
+    after_refusal = log[log.index("[RESTART_LIMIT] "):] if refusals else ""
+    return [
+        *recovery_assertions(log, limit, unrecovered=1),
+        assertion("limit_reached_exactly", count == limit, expected=limit, observed=count),
+        assertion("restart_refused_every_time", len(refusals) == 2 and all(
+            item == {"count": limit, "instance": limit + 1, "epoch": limit + 2} for item in refusals), observed=refusals),
+        assertion("nothing_rebuilt_after_refusal", bool(refusals) and "[REBUILD] " not in after_refusal
+                  and "[TASK] role=1 " not in after_refusal),
+        assertion("supervisor_stopped_and_kept_running", "[USER] root=gave-up" in after_refusal.splitlines()),
+    ]
 
 
 def demo_assertions(log: str) -> list[dict]:
@@ -534,7 +552,9 @@ def run_later_phase(phase: str, image: Path, command: list[str], *, root: Path =
             "p6-exit": recovery_assertions, "p6-event": pending_death_event_assertions,
         }, image, command, root=root, fingerprint=fingerprint)
     if phase == "P7":
-        regression = run_guest_cases("p7-regression", phase, {"p7-regression": lambda log: recovery_assertions(log, 100)}, image, command, root=root, fingerprint=fingerprint, timeout=45)
+        regression = run_guest_cases("p7-regression", phase, {
+            "p7-regression": lambda log: recovery_assertions(log, 100), "p7-limit": restart_limit_assertions,
+        }, image, command, root=root, fingerprint=fingerprint, timeout=45)
         demo = run_guest_gate("p7-demo", phase, "p7-demo", image, command,
                               demo_assertions,
                               root=root, fingerprint=fingerprint)

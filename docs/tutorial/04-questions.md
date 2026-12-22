@@ -56,7 +56,7 @@
 
 **問：`resource_delta=0` 能證明沒有記憶體洩漏嗎？**
 
-答：不能。它只比較 page-table pool 已使用頁數與初始基線；固定 task slot 和 stack 由程式重用，但沒有以此計數涵蓋所有 RAM 或其他資源。`p7-regression` 執行 100 次故障重啟；並未耗盡 128 次上限或遍歷 64-bit counter wrap。
+答：不能。它只比較 page-table pool 已使用頁數與初始基線；固定 task slot 和 stack 由程式重用，但沒有以此計數涵蓋所有 RAM 或其他資源。`p7-regression` 執行 100 次故障重啟，`p7-limit` 用完 128 次上限；兩者都沒有遍歷 64-bit counter wrap。
 
 **問：重啟後重播舊 token 的測試涵蓋了什麼？**
 

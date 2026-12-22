@@ -9,7 +9,7 @@ from unittest import mock
 
 from tools.gates import (
     P2_FAULTS, demo_assertions, dts_platform, guest_record, host_assertions, p1_vm_assertions,
-    p2_assertions, p3_assertions, p4_assertions, p5_assertions, pending_death_event_assertions, pending_restart_assertions,
+    p2_assertions, p3_assertions, p4_assertions, p5_assertions, pending_death_event_assertions, pending_restart_assertions, restart_limit_assertions,
     restart_assertions, run_guest_cases, write_receipt,
 )
 from tools.phase import phase_statuses
@@ -232,6 +232,30 @@ class GateWriterTests(unittest.TestCase):
         out_of_order = log.replace("[RESTART_WAIT] instance=1 epoch=2\n", "")
         out_of_order += "[RESTART_WAIT] instance=1 epoch=2\n"
         self.assertFalse(all(item["passed"] for item in pending_death_event_assertions(out_of_order)))
+
+    def test_limit_checker_requires_the_last_death_to_stay_unrecovered(self):
+        log = "[TASK] role=1 el=0 instance=1\n"
+        for instance in range(1, 130):
+            log += f"[DEATH] role=1 instance={instance} epoch={instance + 1} esr=0x92000006 far=0x1000 masked=1\n"
+            if instance < 129:
+                log += f"[REBUILD] instance={instance + 1} epoch={instance + 1} tables=28\n"
+                log += f"[TASK] role=1 el=0 instance={instance + 1}\n"
+        refusal = "[RESTART_LIMIT] count=128 instance=129 epoch=130\n"
+        log += refusal * 2 + "[USER] root=gave-up\n"
+        log += "[RESTART] count=128 peer_died=129 old_token=128 masked=129 resource_delta=0\n"
+        log += "[IPC] calls=385 replies=256 busy=0 timeout=0 stale=128 denied=0 completed=385 once=1\n"
+        self.assertTrue(all(item["passed"] for item in restart_limit_assertions(log)))
+        for name, changed in (
+            ("one more restart", log.replace("count=128 peer_died", "count=129 peer_died")),
+            ("client left waiting", log.replace("peer_died=129", "peer_died=128")),
+            ("refused only once", log.replace(refusal * 2, refusal)),
+            ("instance changed by a refusal", log.replace(refusal * 2, refusal + refusal.replace("instance=129", "instance=130"))),
+            ("rebuilt after the refusal", log.replace("[USER] root", "[REBUILD] instance=130 epoch=130 tables=28\n[USER] root")),
+            ("supervisor never gave up", log.replace("[USER] root=gave-up\n", "")),
+            ("never refused", log.replace(refusal, "")),
+        ):
+            with self.subTest(name=name):
+                self.assertFalse(all(item["passed"] for item in restart_limit_assertions(changed)))
 
     def test_demo_accounts_for_peer_death_without_requiring_separate_negative_cases(self):
         log = "[TASK] role=1 el=0 instance=1\n"

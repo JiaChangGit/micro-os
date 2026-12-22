@@ -146,7 +146,7 @@ stateDiagram-v2
 5. 核心在 root 的 kernel stack 執行 `load_role(ROLE_RTC, false)`，重設 RTC 固定 user slot、BootInfo、kernel stack、frame 與 pending；頁表 root 重用。此時才安全清除舊 RTC stack。
 6. 新 instance 執行與開機相同的初始化／READY。啟動時會用固定 token `1` 嘗試 REPLY，預期 `E_STALE`，之後再處理新請求。這些案例的第一筆 PING 已使用並完成 token 1；此檢查不等於保存並重播故障當下那筆請求的 token。
 
-`epoch` 識別 endpoint 的生命週期，`instance` 識別 RTC 重建次數，遞增的 token sequence 識別個別 exchange；三者用途不同。程式限制最多 128 次重啟；epoch 用盡會停止核心，instance 或 sequence 用盡則拒絕相應操作。現有 100 次回歸沒有耗盡這些上限。
+`epoch` 識別 endpoint 的生命週期，`instance` 識別 RTC 重建次數，遞增的 token sequence 識別個別 exchange；三者用途不同。程式限制最多 128 次重啟；epoch 用盡會停止核心，instance 或 sequence 用盡則拒絕相應操作。`p7-regression` 重啟 100 次；`p7-limit` 把 128 次用完，見[第 08 章](08-giving-up.md)。epoch、instance 與 sequence 的上限沒有在 guest 用盡過。
 
 ## 執行與讀取輸出
 

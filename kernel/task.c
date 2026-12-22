@@ -383,7 +383,10 @@ static void syscall(struct trap *f)
             kprintf("[RESTART_WAIT] instance=%lu epoch=%lu\n", task[1].instance, epoch);
             result(current, E_BUSY);
         }
-        else if (stats.restarts == 128 || task[1].instance == UINT64_MAX) result(current, E_LIMIT);
+        else if (stats.restarts == RTC_RESTART_LIMIT || task[1].instance == UINT64_MAX) {
+            kprintf("[RESTART_LIMIT] count=%u instance=%lu epoch=%lu\n", stats.restarts, task[1].instance, epoch);
+            result(current, E_LIMIT);
+        }
         else {
             if (!rtc_masked || rpc.active) panic("restart before cleanup");
             ++task[1].instance;
@@ -456,6 +459,7 @@ void tasks_start(const char *name)
         {"p6-restart", CASE_P6_RESTART}, {"p6-pending", CASE_P6_PENDING}, {"p6-exit", CASE_P6_EXIT},
         {"p6-event", CASE_P6_EVENT},
         {"p7-regression", CASE_P7_REGRESSION}, {"p7-demo", CASE_P7_DEMO},
+        {"p7-limit", CASE_P7_LIMIT},
     };
     for (size_t n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n)
         if (!strcmp(name, cases[n].name)) test_id = cases[n].id;

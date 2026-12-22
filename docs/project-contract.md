@@ -74,6 +74,6 @@ QEMU harness 的 `evidence_kind=qemu_transport`、`semantic_validation=false`；
 
 執行 `tools/context.py` 取得當前工作需要的摘要，再按 [phases.md](phases.md) 只讀相關文件。深入除錯時讀 [debugging.md](debugging.md)，複習關鍵問題時讀 [系統分析與查證](system-analysis.md)。
 
-重啟回歸的 `resource_delta` 只量測頁表頁數相對開機基線的差值，不是整體記憶體用量。guest 已有一般 fault、pending 時 fault、EXIT 與 100 次重啟情境；未遍歷所有 fault 指令位置、128 次上限耗盡或 64-bit wrap。完整測試界線見 [phases.md](phases.md)。
+重啟回歸的 `resource_delta` 只量測頁表頁數相對開機基線的差值，不是整體記憶體用量。guest 已有一般 fault、pending 時 fault、EXIT、100 次重啟與用完 128 次上限的情境；未遍歷所有 fault 指令位置或 64-bit wrap。完整測試界線見 [phases.md](phases.md)。
 
 循序閱讀與追蹤範例見 [教學目錄](tutorial/README.md)；工具介面與收據欄位見 [tooling.md](tooling.md)。

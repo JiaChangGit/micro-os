@@ -75,7 +75,8 @@ void user_main(void)
             user_syscall(SYS_EXIT);
             report(0, __LINE__);
         } else if (op == RTC_CRASH && (boot->test_case == CASE_P6_RESTART || boot->test_case == CASE_P6_EVENT ||
-                   boot->test_case == CASE_P7_REGRESSION || boot->test_case == CASE_P7_DEMO)) {
+                   boot->test_case == CASE_P7_REGRESSION || boot->test_case == CASE_P7_DEMO ||
+                   boot->test_case == CASE_P7_LIMIT)) {
             (void)*(volatile uint64_t *)UINT64_C(0x1000);
         } else if (op != RTC_PING) {
             a = (uint64_t)E_INVAL; b = c = d = 0;

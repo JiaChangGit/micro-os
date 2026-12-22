@@ -11,7 +11,8 @@ flowchart LR
     B --> C[02 排程和 IPC]
     C --> X[07 RPC 程式碼精讀]
     X --> D[03 RTC 中斷與重啟]
-    D --> Y[06 除錯案例]
+    D --> W[08 停手]
+    W --> Y[06 除錯案例]
     Y --> E[04 系統問答]
 ```
 
@@ -23,6 +24,7 @@ flowchart LR
 | [02 排程與 IPC](02-scheduling-ipc.md) | 找出 task 狀態、request 四個 word 與完成結果的變化 | `kernel/task.c`、`kernel/state.c`、`include/uapi.h` |
 | [07 RPC 程式碼精讀](07-rpc-code-walk.md) | 逐欄追蹤 SVC 暫存器、trap frame 與完成點 | `user/common.h`、`include/uapi.h`、`kernel/task.c` |
 | [03 RTC 中斷與重啟](03-rtc-recovery.md) | 依時間順序追蹤裝置、IRQ、notification、故障與固定槽位重建 | `user/rtc.c`、`arch/aarch64/irq.c`、`kernel/task.c` |
+| [08 一直修不好的服務](08-giving-up.md) | 看重啟次數用完之後，誰停手、其他人怎麼知道，以及為什麼要測到邊界 | `kernel/task.c`、`user/root.c`、`user/client.c` |
 | [06 從症狀到修正](06-debug-cases.md) | 對照實際缺陷的假設、定位、修正與回歸 | `docs/bugs.md`、`docs/evidence/`、`tests/` |
 | [04 系統問答](04-questions.md) | 根據程式與測試回答設計、除錯及證據範圍問題 | 各章所列程式、測試與實際紀錄 |
 

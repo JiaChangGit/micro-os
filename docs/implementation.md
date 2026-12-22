@@ -88,6 +88,6 @@ MIS=0 不代表 RIS=0，因為關閉 IMSC 也會讓 MIS 歸零；ACK 的檢查�
 
 RTC fault／EXIT 先 mask SPI；active client 以原 token／epoch 完成 `E_PEER_DIED`，再關閉 endpoint、解除 binding、增加 epoch、清 notification／deadline，進 DEAD，最後通知 root。這段在 IRQ 遮蔽的 exception context 完成，不暴露可接受新 CALL 的中間狀態。
 
-Root 只有在 DEAD 且死亡事件已取走時能 RESTART；事件尚未取走回 `E_BUSY`。這時已切到 root stack，可清除 RTC user slot 與 kernel stack，保留原頁表 root、重設 frame／wait／pending、增加 instance，再進入共用 READY 流程。上限為 128 次；instance 用盡拒絕重建，epoch 用盡停止核心，避免 wrap 後重用。Root 等死亡有有限 timeout；目前沒有失敗重建後的自動重試或退避機制。
+Root 只有在 DEAD 且死亡事件已取走時能 RESTART；事件尚未取走回 `E_BUSY`。這時已切到 root stack，可清除 RTC user slot 與 kernel stack，保留原頁表 root、重設 frame／wait／pending、增加 instance，再進入共用 READY 流程。上限為 128 次（`RTC_RESTART_LIMIT`，從開機算起的總數，不會歸零），用完後 RESTART 回 `E_LIMIT` 並印出 `[RESTART_LIMIT]`；instance 用盡拒絕重建，epoch 用盡停止核心，避免 wrap 後重用。Root 等死亡有有限 timeout；目前沒有失敗重建後的自動重試或退避機制。
 
-P6 驗一般 fault、裝置 pending 時 fault 與主動 EXIT；P7 驗 100 次一般 fault／restart，並檢查每次 instance／epoch、固定舊 token 1 遭拒、mask 與頁表頁數。固定 token 1 不是故障當下的 token，不能據此聲稱已重播每筆故障請求的 token。`resource_delta` 是 `vm_table_pages()` 相對開機基線的差值；固定 user slot／stack 重用由配置與載入路徑保證，不是總記憶體耗用量測。尚未在 guest 耗盡 128 次上限，也未遍歷所有 fault 指令位置或 64-bit wrap。
+P6 驗一般 fault、裝置 pending 時 fault 與主動 EXIT；P7 驗 100 次一般 fault／restart，並檢查每次 instance／epoch、固定舊 token 1 遭拒、mask 與頁表頁數。固定 token 1 不是故障當下的 token，不能據此聲稱已重播每筆故障請求的 token。`resource_delta` 是 `vm_table_pages()` 相對開機基線的差值；固定 user slot／stack 重用由配置與載入路徑保證，不是總記憶體耗用量測。`p7-limit` 用完 128 次上限，再驗最後一次死亡的清理、拒絕後不重建，以及 client 的 CALL 立刻得到 `E_PEER_DIED`；這個回答和「即將重建」時相同，client 分不出來。未遍歷所有 fault 指令位置或 64-bit wrap。

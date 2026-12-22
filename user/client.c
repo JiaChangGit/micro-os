@@ -66,6 +66,18 @@ static void rtc_test(void)
     report(1, (unsigned)boot->test_case);
 }
 
+/* 重啟次數用完之後：呼叫要立刻失敗，不能一路等到逾時，過一陣子也不會好。 */
+static void service_gone_test(void)
+{
+    CHECK(rpc(1000, RTC_CRASH, 0, 0, 0).status == E_PEER_DIED);
+    uint64_t start = user_syscall(SYS_CLOCK).word[0];
+    for (unsigned call = 0; call < 100; call++)
+        CHECK(rpc(1000, RTC_PING, 0, 0, 0).status == E_PEER_DIED);
+    CHECK(user_syscall(SYS_CLOCK).word[0] - start < 1000);
+    sleep_ms(300);
+    CHECK(rpc(1000, RTC_PING, 0, 0, 0).status == E_PEER_DIED);
+}
+
 void user_main(void)
 {
     CHECK(boot->version == UAPI_VERSION && boot->role == ROLE_CLIENT);
@@ -84,12 +96,14 @@ void user_main(void)
         CHECK(alarm.status == E_OK && alarm.word[0] == E_OK);
         report(1, CASE_P6_PENDING);
     }
-    unsigned cycles = boot->test_case == CASE_P7_REGRESSION ? 100 : 3;
+    unsigned cycles = boot->test_case == CASE_P7_REGRESSION ? 100 :
+                      boot->test_case == CASE_P7_LIMIT ? RTC_RESTART_LIMIT : 3;
     for (unsigned cycle = 0; cycle < cycles; cycle++) {
         check_ping();
         CHECK(rpc(1000, RTC_CRASH, 0, 0, 0).status == E_PEER_DIED);
         check_ping();
     }
+    if (boot->test_case == CASE_P7_LIMIT) service_gone_test();
     if (boot->test_case == CASE_P7_DEMO) {
         struct syscall_result alarm = rpc(5000, RTC_WAIT_ALARM, 1, 0, 0);
         CHECK(alarm.status == E_OK && alarm.word[0] == E_OK);
