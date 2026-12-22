@@ -65,3 +65,7 @@ Harness PASS 只驗程序退出、marker、panic 與清理條件；Phase validat
 | [循序教學](docs/tutorial/README.md) | 從一次例外追蹤到啟動、IPC、IRQ 與重啟 |
 
 專用 skill 來源在 [skills/microkernel-engineering](skills/microkernel-engineering/SKILL.md)；可用 `make install-skill SKILLS_DIR=/path/to/codex/skills` 同步，執行前將範例路徑替換成實際 skills 目錄。功能與 ABI 以現行契約及程式定義為準；本機保留的舊版 HTML 不納入儲存庫，也不影響建置。
+
+## 授權
+
+[MIT](LICENSE)。
