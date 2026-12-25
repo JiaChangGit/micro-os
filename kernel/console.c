@@ -2,11 +2,23 @@
 #include <stdarg.h>
 
 static uint64_t uart;
+static bool mute;
 void console_init(uint64_t address) { uart = address; }
+void console_mute(bool muted) { mute = muted; }
+/* 打開接收與接收中斷；字元由擁有鍵盤的 task 讀，核心不讀。 */
+void console_listen(void)
+{
+    mmio_write(uart + 0x30, 0x301); /* UARTEN、TXE、RXE */
+    mmio_write(uart + 0x38, 1u << 4); /* RXIM */
+}
 static void putc(char c)
 {
     while (mmio_read(uart + 0x18) & (1u << 5)) { }
     mmio_write(uart, (unsigned char)c);
+}
+void console_write(const char *text, size_t length)
+{
+    while (length--) putc(*text++);
 }
 static void number(uint64_t value, unsigned base)
 {
@@ -17,6 +29,7 @@ static void number(uint64_t value, unsigned base)
 }
 void kprintf(const char *format, ...)
 {
+    if (mute) return;
     va_list args;
     va_start(args, format);
     while (*format) {
@@ -48,6 +61,7 @@ _Noreturn void test_exit(unsigned status)
 }
 _Noreturn void panic(const char *message)
 {
+    mute = false;
     if (uart) kprintf("[PANIC] %s\n", message);
     test_exit(1);
 }

@@ -4,7 +4,7 @@
 #include "test_cases.h"
 
 static const struct boot_info *const boot = (const struct boot_info *)USER_BOOTINFO_VA;
-static inline void report(int success, unsigned code)
+static inline _Noreturn void report(int success, unsigned code)
 {
     user_call(SYS_REPORT, (uint64_t)success, code, 0, 0, 0, 0);
     for (;;) user_call(SYS_SLEEP, 1000, 0, 0, 0, 0, 0);

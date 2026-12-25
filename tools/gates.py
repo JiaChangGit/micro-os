@@ -130,18 +130,20 @@ def dts_platform(text: str) -> dict[str, int]:
         return (values[at] << 32) | values[at + 1]
 
     memory = cells(node(device_type="memory"), "reg", 4)
-    uart = cells(node(compatible="arm,pl011"), "reg", 4)
+    uart_node = node(compatible="arm,pl011")
+    uart = cells(uart_node, "reg", 4)
+    uart_irq = cells(uart_node, "interrupts", 3)
     rtc_node = node(compatible="arm,pl031")
     rtc = cells(rtc_node, "reg", 4)
     rtc_irq = cells(rtc_node, "interrupts", 3)
     gic = cells(node(compatible="arm,gic-v3"), "reg", 8)
     timer = cells(node(compatible="arm,armv8-timer"), "interrupts", 12)
-    if rtc_irq[0] != 0 or timer[3] != 1:
-        raise ValueError("Expected RTC SPI and nonsecure physical timer PPI")
+    if rtc_irq[0] != 0 or uart_irq[0] != 0 or timer[3] != 1:
+        raise ValueError("Expected RTC and UART SPIs and nonsecure physical timer PPI")
     return {
         "ram_base": pair(memory), "ram_size": pair(memory, 2),
         "uart": pair(uart), "rtc": pair(rtc), "gicd": pair(gic), "gicr": pair(gic, 4),
-        "rtc_irq": rtc_irq[1] + 32, "timer_irq": timer[4] + 16,
+        "uart_irq": uart_irq[1] + 32, "rtc_irq": rtc_irq[1] + 32, "timer_irq": timer[4] + 16,
     }
 
 
@@ -425,6 +427,55 @@ def pending_death_event_assertions(log: str) -> list[dict]:
             event["instance"] == 1 and event["epoch"] == 2 and ordered)]
 
 
+# 第一次弄壞用放慢的重啟，之後改用真實速度，兩條路都走到。
+PLAY_KEYS = "\r".join([
+    "crash rtc", "speed real", "Peek  Kernex\x7fl", "alarm 3 1", "\x1b[Acrash shell", "crash rtc forever",
+    "crash rtc", "nonsense", "x" * 200, "quit", "",
+])
+
+
+def screen_text(log: str) -> str:
+    """拿掉看板（存游標到還原之間）和終端機控制碼，剩下捲動區的字與核心紀錄。"""
+    return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", re.sub(r"\x1b7.*?\x1b8", "", log, flags=re.DOTALL))
+
+
+def play_assertions(log: str) -> list[dict]:
+    text = screen_text(log)
+    deaths = guest_records(text, "DEATH", {"role", "instance", "esr", "far", "masked"})
+    rebuilds = guest_records(text, "REBUILD", {"role", "instance", "tables"})
+    limit = guest_record(text, "RESTART_LIMIT", {"count", "instance"})
+    shell = guest_record(text, "SHELL", {"restarts", "keyboard_irq"})
+    ipc = guest_record(text, "IPC", {"calls", "completed", "replies", "timeout", "stale"})
+    restart = guest_record(text, "RESTART", {"count", "peer_died", "resource_delta"})
+    by_role = {role: [item for item in deaths if item["role"] == role] for role in (1, 3)}
+    peek = by_role[3][0] if by_role[3] else {"esr": 0, "far": 0}
+    lessons = [text.find(f"Lesson {number} of 4") for number in range(1, 5)] + [text.find("All 4 lessons done")]
+    after_limit = text[text.index("[RESTART_LIMIT] "):]
+    board = re.findall(r"\x1b\[1;37;41mDEAD ", log)
+    return [
+        assertion("lessons_finish_in_order", lessons == sorted(lessons) and lessons[0] >= 0, observed=lessons),
+        assertion("only_services_died", len(deaths) == len(by_role[1]) + len(by_role[3])),
+        assertion("rtc_used_every_restart", len(by_role[1]) == 129 and restart["count"] == limit["count"] == 128,
+                  observed={"deaths": len(by_role[1]), "restarts": restart["count"]}),
+        assertion("shell_died_twice_and_came_back", len(by_role[3]) == shell["restarts"] == 2, observed=shell["restarts"]),
+        assertion("each_role_counts_its_own_generations", all(
+            [item["instance"] for item in rebuilds if item["role"] == role] == list(range(2, 2 + count))
+            for role, count in ((1, 128), (3, 2)))),
+        assertion("kernel_read_was_a_permission_fault", peek["esr"] >> 26 == 0x24 and peek["esr"] & 0x3C == 0x0C
+                  and peek["far"] == 0x40080000, observed=peek),
+        assertion("irq_masked_at_every_death", all(item["masked"] == 1 for item in deaths)),
+        assertion("late_answer_refused", ipc["timeout"] == 1 and "the kernel refused the answer" in text, observed=ipc),
+        assertion("every_call_completed_once", ipc["calls"] == ipc["completed"]
+                  == ipc["replies"] + ipc["timeout"] + restart["peer_died"], observed=ipc),
+        assertion("keys_arrived_by_interrupt", shell["keyboard_irq"] > 0, observed=shell["keyboard_irq"]),
+        assertion("shell_works_after_rtc_is_gone", "rtc is gone for good" in after_limit
+                  and "I do not know that one" in after_limit and "Stopped because you asked" in after_limit),
+        assertion("board_showed_the_death", bool(board), observed=len(board)),
+        assertion("fixed_resource_baseline_restored", restart["resource_delta"] == 0
+                  and len({item["tables"] for item in rebuilds}) == 1),
+    ]
+
+
 def run_guest_gate(
     gate: str, phase: str, case: str, image: Path, command: list[str], checker,
     *, root: Path = ROOT, fingerprint: str | None = None,
@@ -434,7 +485,7 @@ def run_guest_gate(
 
 def run_guest_cases(
     gate: str, phase: str, cases: dict, image: Path, command: list[str],
-    *, root: Path = ROOT, fingerprint: str | None = None, timeout: float = 15,
+    *, root: Path = ROOT, fingerprint: str | None = None, timeout: float = 15, typed: str = "",
 ) -> bool:
     if not cases:
         raise ValueError("At least one actual guest case is required")
@@ -442,14 +493,15 @@ def run_guest_cases(
     fingerprint = fingerprint or source_fingerprint(root)
     checks, evidence, runs = [], [image], []
     for case, checker in cases.items():
-        transport, transport_path = run_case(config, image, case, timeout=timeout, project_root=root, boot_args=f"case={case}")
+        transport, transport_path = run_case(config, image, case, timeout=timeout, project_root=root,
+                                             boot_args=f"case={case}", typed=typed)
         case_checks = [assertion("transport_pass", transport["status"] == "PASS")]
         diagnostic = {}
         try:
             stdout = Path(transport["stdout_path"])
             if stdout.stat().st_size > 1024 * 1024:
                 raise ValueError("Guest output exceeds the semantic parser limit")
-            observed = checker(stdout.read_text(encoding="utf-8"))
+            observed = checker(stdout.read_text(encoding="utf-8", newline="\n"))
             if not isinstance(observed, list) or not observed:
                 raise ValueError("Guest checker produced no semantic observations")
             case_checks.extend(observed)
@@ -559,12 +611,15 @@ def run_later_phase(phase: str, image: Path, command: list[str], *, root: Path =
                               demo_assertions,
                               root=root, fingerprint=fingerprint)
         return regression and demo
+    if phase == "P8":
+        return run_guest_cases("p8-play", phase, {"p8-play": play_assertions}, image, command,
+                               root=root, fingerprint=fingerprint, timeout=45, typed=PLAY_KEYS)
     raise ValueError(f"No validator for phase {phase}")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=[f"P{number}" for number in range(8)])
+    parser.add_argument("phase", choices=[f"P{number}" for number in range(9)])
     parser.add_argument("--image", default="build/kernel.img")
     parser.add_argument("--dtb", default="build/platform.dtb")
     args = parser.parse_args(argv)

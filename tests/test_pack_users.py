@@ -21,8 +21,8 @@ class PackUsersTests(unittest.TestCase):
         image = read_image(fixture())
         self.assertEqual(image.entry, 0x400000)
         self.assertEqual(image.segments[0].data, bytes.fromhex("c0035fd6"))
-        header = render([image] * 3)
-        self.assertIn("user_images[3]", header)
+        header = render([image] * 4)
+        self.assertIn("user_images[4]", header)
         self.assertIn("{0x400000, 4, 4, 5, user_0_data_0}", header)
 
     def test_header_boundary(self):

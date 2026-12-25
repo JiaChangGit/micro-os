@@ -11,7 +11,7 @@
 
 ## 實作與驗證
 
-- P0–P7 相依與 Gate 在 `config/phases.json`、`docs/phases.md`。前置 Gate 失敗先定位，不靠略過或成功 stub 繼續。
+- P0–P8 相依與 Gate 在 `config/phases.json`、`docs/phases.md`。前置 Gate 失敗先定位，不靠略過或成功 stub 繼續。
 - 修改前釘清資料擁有者、狀態轉移、失敗清理與可觀測點；ABI／記憶體 layout 在對應 Phase 先凍結，不能沿用舊 HTML 猜值。
 - 共用狀態經集中 helpers 修改。單核心仍有 IRQ／syscall／timeout 的事件交錯；不要把 `volatile` 當同步。
 - Host 測試與 QEMU 測試分別說明證明範圍。`make test-tools` 只驗開發工具，不證明 MMU／IRQ／EL0 正確。

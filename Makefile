@@ -7,12 +7,12 @@ CROSS ?= aarch64-linux-gnu-
 CFLAGS := -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-pie -fno-stack-protector -mgeneral-regs-only -mstrict-align -Wall -Wextra -Werror -Iinclude -Ibuild -MMD -MP
 SOURCES := kernel/main.c kernel/console.c kernel/string.c kernel/fdt.c kernel/exception.c kernel/task.c kernel/state.c arch/aarch64/vm.c arch/aarch64/irq.c
 OBJECTS := $(SOURCES:%.c=build/%.o) build/arch/aarch64/boot.o build/arch/aarch64/vectors.o
-USER_ELFS := build/user/root.elf build/user/rtc.elf build/user/client.elf
+USER_ELFS := build/user/root.elf build/user/rtc.elf build/user/client.elf build/user/shell.elf
 
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
 .SECONDARY: $(USER_ELFS:.elf=.o) build/user/start.o
-.PHONY: help all check lint test test-tools test-host test-p0 test-p1 test-p2 test-p3 test-p4 test-p5 test-p6 test-p7 demo rebuild toolcheck toolcheck-target context phase-status phase-check qemu install-skill
+.PHONY: help all check lint test test-tools test-host test-p0 test-p1 test-p2 test-p3 test-p4 test-p5 test-p6 test-p7 test-p8 demo play rebuild toolcheck toolcheck-target context phase-status phase-check qemu install-skill
 
 all: build/kernel.img build/platform.dtb
 
@@ -53,7 +53,7 @@ test-p0: all test-host
 test-p1: all
 	$(PYTHON) tools/gates.py P1
 
-test-p2 test-p3 test-p4 test-p5 test-p6 test-p7: all
+test-p2 test-p3 test-p4 test-p5 test-p6 test-p7 test-p8: all
 	$(PYTHON) tools/gates.py $(patsubst test-p%,P%,$@)
 
 test: check all test-host
@@ -65,7 +65,11 @@ test: check all test-host
 	$(PYTHON) tools/gates.py P5
 	$(PYTHON) tools/gates.py P6
 	$(PYTHON) tools/gates.py P7
-	$(PYTHON) tools/phase.py check P7
+	$(PYTHON) tools/gates.py P8
+	$(PYTHON) tools/phase.py check P8
+
+play: all
+	@$(PYTHON) tools/play.py
 
 rebuild:
 	$(MAKE) -B all
@@ -76,7 +80,7 @@ demo: all
 -include $(OBJECTS:.o=.d) $(USER_ELFS:.elf=.d) build/user/start.d
 
 help:
-	@$(PYTHON) -c "print('make all | rebuild | test | demo\nmake test-p0 ... test-p7 | check | toolcheck-target\nmake context PHASE=P0 | phase-status | phase-check PHASE=P7\nmake qemu TEST=p6-pending\npython3 tools/debug_qemu.py --case p6-pending\nmake install-skill SKILLS_DIR=/path/to/skills')"
+	@$(PYTHON) -c "print('make play\nmake all | rebuild | test | demo\nmake test-p0 ... test-p8 | check | toolcheck-target\nmake context PHASE=P0 | phase-status | phase-check PHASE=P8\nmake qemu TEST=p6-pending\npython3 tools/debug_qemu.py --case p6-pending\nmake install-skill SKILLS_DIR=/path/to/skills')"
 
 check: lint test-tools
 

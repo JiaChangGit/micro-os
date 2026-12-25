@@ -9,7 +9,8 @@
     {"id": "P4", "title": "同步 IPC 與唯一完成", "depends_on": ["P3"], "gates": ["p4-ipc-model", "p4-ipc"], "topics": ["ipc"], "freeze": ["四 word RPC、靜態 rights、token/epoch", "absolute deadline 邊界、E_BUSY/E_STALE 與取消語意"]},
     {"id": "P5", "title": "單 thread RTC 與 IRQ 通知", "depends_on": ["P4"], "gates": ["p5-rtc"], "topics": ["irq", "ipc"], "freeze": ["GET_TIME/PING/WAIT_ALARM request/reply", "啟動握手、pending/clear/ACK 與服務有限等待"]},
     {"id": "P6", "title": "RTC 故障隔離與重啟", "depends_on": ["P5"], "gates": ["p6-restart"], "topics": ["recovery", "irq", "ipc"], "freeze": ["cleanup 完成點與 scheduler-safe stack 重用", "instance/epoch、舊事件清除、有限重啟政策"]},
-    {"id": "P7", "title": "回歸、除錯證據與系統展示", "depends_on": ["P6"], "gates": ["p7-regression", "p7-demo"], "topics": ["recovery", "analysis"], "freeze": ["展示腳本、量測定義與重現條件"]}
+    {"id": "P7", "title": "回歸、除錯證據與系統展示", "depends_on": ["P6"], "gates": ["p7-regression", "p7-demo"], "topics": ["recovery", "analysis"], "freeze": ["展示腳本、量測定義與重現條件"]},
+    {"id": "P8", "title": "互動模式：看板、命令列與可重啟的 shell", "depends_on": ["P7"], "gates": ["p8-play"], "topics": ["recovery", "irq"], "freeze": ["鍵盤中斷的擁有者與唯讀 UART 映射", "每個角色各自的重啟上限與 note 語意"]}
   ],
   "topics": {
     "boot": ["docs/phases.md", "tools/inspect_image.py", "config/qemu.json"],

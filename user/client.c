@@ -97,7 +97,7 @@ void user_main(void)
         report(1, CASE_P6_PENDING);
     }
     unsigned cycles = boot->test_case == CASE_P7_REGRESSION ? 100 :
-                      boot->test_case == CASE_P7_LIMIT ? RTC_RESTART_LIMIT : 3;
+                      boot->test_case == CASE_P7_LIMIT ? RESTART_LIMIT : 3;
     for (unsigned cycle = 0; cycle < cycles; cycle++) {
         check_ping();
         CHECK(rpc(1000, RTC_CRASH, 0, 0, 0).status == E_PEER_DIED);

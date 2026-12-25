@@ -192,12 +192,12 @@ static void test_reservations(void)
     struct platform p;
     const struct { uint64_t address, size; } rejected[] = {
         {0x40080000, 1}, {0x401fffff, 1}, {0x4007ffff, 2},
-        {0x41000000, 0x60000}, {0x4105ffff, 1}, {0x40ffffff, 2},
+        {0x41000000, 0x80000}, {0x4107ffff, 1}, {0x40ffffff, 2},
         {0x40000000, 0x1100000}, {UINT64_MAX - 1, 3}, {1, 0}
     };
     const struct { uint64_t address, size; } accepted[] = {
         {0x4007f000, 0x1000}, {0x40200000, 0x1000},
-        {0x40fff000, 0x1000}, {0x41060000, 0x1000},
+        {0x40fff000, 0x1000}, {0x41080000, 0x1000},
         {UINT64_MAX - 1, 1}
     };
     for (size_t i = 0; i < sizeof(rejected) / sizeof(rejected[0]); ++i) {
@@ -314,7 +314,7 @@ static void test_real(const char *path)
     assert(p.ram_base == 0x40000000 && p.ram_size == 0x20000000);
     assert(p.uart_base == 0x09000000 && p.rtc_base == 0x09010000);
     assert(p.gicd_base == 0x08000000 && p.gicr_base == 0x080a0000);
-    assert(p.rtc_irq == 34 && p.timer_irq == 30);
+    assert(p.rtc_irq == 34 && p.timer_irq == 30 && p.uart_irq == 33);
 
     uint32_t structure = get32(data + 8), strings = get32(data + 12);
     uint32_t used = strings + get32(data + 32);

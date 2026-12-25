@@ -11,6 +11,7 @@ struct platform {
     uint64_t uart_base, rtc_base;
     uint64_t gicd_base, gicr_base;
     uint32_t rtc_irq, timer_irq;
+    uint32_t uart_irq; /* 0：裝置樹沒有寫 UART 的中斷 */
     uint64_t dtb_size;
     char bootargs[64];
 };

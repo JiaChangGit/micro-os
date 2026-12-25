@@ -88,9 +88,9 @@ def stop_group(pgid: int, grace: float = 0.25) -> list[int]:
     return live_group_members(pgid)
 
 
-def execute(command: list[str], timeout: float, stdout, stderr) -> dict:
+def execute(command: list[str], timeout: float, stdout, stderr, stdin=subprocess.DEVNULL) -> dict:
     process = subprocess.Popen(
-        command, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr,
+        command, stdin=stdin, stdout=stdout, stderr=stderr,
         start_new_session=True,
     )
     timed_out = interrupted = False
@@ -178,8 +178,9 @@ def run_case(
     markers: list[str] | None = None,
     report_dir: Path | str = "build/reports/qemu", *,
     project_root: Path = PROJECT_ROOT, executable: str | None = None,
-    boot_args: str = "",
+    boot_args: str = "", typed: str = "",
 ) -> tuple[dict, Path]:
+    """typed：開機後送進 guest 序列埠的按鍵，也存成證據。"""
     if not CASE_PATTERN.fullmatch(case):
         raise ValueError("case must start with a letter and contain only letters, digits, '_' or '-'")
     timeout = valid_timeout(timeout)
@@ -219,7 +220,14 @@ def run_case(
             report["image"]["sha256"] = hashlib.file_digest(source, "sha256").hexdigest()
         report["tools"]["qemu"] = qemu_version(command[0])
         with stdout_path.open("wb") as stdout, stderr_path.open("wb") as stderr:
-            report.update(execute(command, timeout, stdout, stderr))
+            if typed:
+                stdin_path = case_dir / "stdin.txt"
+                stdin_path.write_bytes(typed.encode("ascii"))
+                report["stdin_path"] = str(stdin_path)
+                with stdin_path.open("rb") as stdin:
+                    report.update(execute(command, timeout, stdout, stderr, stdin))
+            else:
+                report.update(execute(command, timeout, stdout, stderr))
         observed, failures = inspect_logs([stdout_path, stderr_path], expected)
         report["observed"] = {"markers": observed, "failure_lines": failures}
         report["assertions"] = [

@@ -114,7 +114,9 @@ int vm_map_user(uint64_t root, uint64_t va, uint64_t pa, unsigned flags)
     uint64_t pte = vm_pte_encode(pa, flags | VM_USER, 3);
     if (!pte) return -1;
     if (flags & VM_DEVICE) {
-        if (pa != memory.rtc_base || flags & VM_EXEC) return -1;
+        /* UART 仍由核心輸出，所以只准唯讀：拿到鍵盤的 task 弄不壞畫面。 */
+        if ((pa != memory.rtc_base && (pa != memory.uart_base || flags & VM_WRITE)) || flags & VM_EXEC)
+            return -1;
     } else if (pa < memory.ram_base || pa - memory.ram_base >= memory.ram_size ||
                pa < (uint64_t)(uintptr_t)__image_end)
         return -1;

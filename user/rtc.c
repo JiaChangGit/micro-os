@@ -1,5 +1,7 @@
 #include "common.h"
 
+static uint64_t refused; /* 太晚送出、被核心退回的回覆 */
+
 static inline uint32_t rtc_read(unsigned offset)
 {
     return *(volatile uint32_t *)(boot->rtc_va + offset);
@@ -65,7 +67,7 @@ void user_main(void)
         uint64_t a = request.word[1], b = request.word[2];
         uint64_t c = request.word[3], d = request.word[4];
         if (op == RTC_GET_TIME) {
-            a = E_OK; b = rtc_read(0); c = d = 0;
+            a = E_OK; b = rtc_read(0); c = boot->instance; d = refused;
         } else if (op == RTC_WAIT_ALARM) {
             a = (uint64_t)wait_alarm(request.word[2]);
             b = rtc_read(0); c = d = 0;
@@ -76,7 +78,7 @@ void user_main(void)
             report(0, __LINE__);
         } else if (op == RTC_CRASH && (boot->test_case == CASE_P6_RESTART || boot->test_case == CASE_P6_EVENT ||
                    boot->test_case == CASE_P7_REGRESSION || boot->test_case == CASE_P7_DEMO ||
-                   boot->test_case == CASE_P7_LIMIT)) {
+                   boot->test_case == CASE_P7_LIMIT || boot->test_case == CASE_PLAY)) {
             (void)*(volatile uint64_t *)UINT64_C(0x1000);
         } else if (op != RTC_PING) {
             a = (uint64_t)E_INVAL; b = c = d = 0;
@@ -88,5 +90,6 @@ void user_main(void)
             CHECK(status == E_STALE);
         else
             CHECK(status == E_OK || status == E_STALE);
+        refused += status == E_STALE;
     }
 }

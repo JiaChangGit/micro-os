@@ -8,14 +8,15 @@
 |---|---|
 | `make all` | 建置 user ELF、打包 segments、核心 ELF／Image 與平台 DTB |
 | `make rebuild` | 強制重建全部產物，保留既有 reports |
-| `make test` | 依序執行工具、host 與 P0–P7 validator，最後檢查 P7 前置鏈 |
-| `make test-p0` 至 `make test-p7` | 執行個別 Phase 的 validator；不自動替其他 Phase 更新收據 |
+| `make test` | 依序執行工具、host 與 P0–P8 validator，最後檢查 P8 前置鏈 |
+| `make test-p0` 至 `make test-p8` | 執行個別 Phase 的 validator；不自動替其他 Phase 更新收據 |
 | `make demo` | 執行 p7-demo 並顯示 guest 原始輸出；產生 transport report |
 | `make check` | 靜態檢查與工具自測；不要求 target 工具，不產生 guest Gate |
 | `make toolcheck` | host 工具與資源檢查 |
 | `make toolcheck-target` | 加上 AArch64 工具鏈與 QEMU 能力檢查 |
 | `make context PHASE=P0` | 當期契約摘要、freeze 項、Gate 狀態、相關檔案與指令 |
-| `make phase-status` | 由收據衍生 P0–P7 狀態 |
+| `make play` | 互動模式；需要至少 76x24 的終端機，離開時還原終端機設定 |
+| `make phase-status` | 由收據衍生 P0–P8 狀態 |
 | `make phase-check PHASE=P0` | 檢查當期及前置 Gate 收據；不足時非零退出 |
 | `make qemu TEST=p6-pending IMAGE=build/kernel.img` | 建置後傳入相同 case bootargs，執行一個 test profile 個案並保存 transport report |
 
@@ -43,7 +44,7 @@ python3 tools/inspect_image.py build/kernel.img --json
 python3 tools/run_qemu.py --image build/kernel.img --case p0-boot --boot-args case=p0-boot --timeout 15
 ```
 
-Image 檢查固定的 raw arm64 Image header、branch 入口、LE／4 KiB flags、大小與溢位等條件。`VALID` 只支持格式檢查，不證明指令或開機流程正確。`tools/pack_users.py` 在建置時另外檢查三個固定 ELF 的 segments、權限、對齊、entry 與範圍；產生 `build/user_images.h` 供核心載入。
+Image 檢查固定的 raw arm64 Image header、branch 入口、LE／4 KiB flags、大小與溢位等條件。`VALID` 只支持格式檢查，不證明指令或開機流程正確。`tools/pack_users.py` 在建置時另外檢查四個固定 ELF 的 segments、權限、對齊、entry 與範圍；產生 `build/user_images.h` 供核心載入。
 
 QEMU 參數由 [config/qemu.json](../config/qemu.json) 與 `tools/qemu_command.py` 共用：TCG、單核心、Cortex-A53、GICv3、512 MiB、明確的 RTC VM clock。改變 memory／machine／版本後重新核對 DTB 與保留區，不以舊位址推定新配置。
 
@@ -117,3 +118,13 @@ python3 tools/install_skill.py --target "$SKILLS_DIR" --check
 - [arm64 boot protocol](https://kernel.org/doc/html/latest/arch/arm64/booting.html)：Image header、DTB 與入口條件。
 
 這些文件說明底層契約；實際工具版本、命令與結果由本機報告保存。
+
+## 重錄 README 的動畫
+
+`python3 tools/record_play.py` 照固定的打字順序真的執行一次，存成 `build/play.cast`（asciicast v2）。再用 [agg](https://github.com/asciinema/agg) 轉成 GIF：
+
+```bash
+agg --font-family "DejaVu Sans Mono" --font-size 16 --theme github-dark --fps-cap 12 build/play.cast docs/play.gif
+```
+
+agg 不是建置或測試的相依套件；互動模式的畫面改過才需要重錄。

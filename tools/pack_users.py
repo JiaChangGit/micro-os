@@ -76,8 +76,8 @@ def read_image(data: bytes) -> Image:
 
 
 def render(images: list[Image]) -> str:
-    if len(images) != 3:
-        raise ValueError("expected root, rtc and client images")
+    if len(images) != 4:
+        raise ValueError("expected root, rtc, client and shell images")
     lines = ['/* 固定映像的建置產物；由 tools/pack_users.py 產生。 */',
              '#ifndef MICRO_USER_IMAGES_GENERATED_H', '#define MICRO_USER_IMAGES_GENERATED_H',
              '#include "user_image.h"']
@@ -93,7 +93,7 @@ def render(images: list[Image]) -> str:
             lines.append(f'    {{0x{segment.va:x}, {segment.mem_size}, {len(segment.data)}, '
                          f'{segment.flags}, user_{role}_data_{index}}},')
         lines.append('};')
-    lines.append('static const struct user_image user_images[3] = {')
+    lines.append('static const struct user_image user_images[4] = {')
     for role, image in enumerate(images):
         lines.append(f'    {{0x{image.entry:x}, {len(image.segments)}, user_{role}_segments}},')
     lines.extend(['};', '#endif', ''])
@@ -102,7 +102,7 @@ def render(images: list[Image]) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("images", type=Path, nargs=3, metavar="ELF")
+    parser.add_argument("images", type=Path, nargs=4, metavar="ELF")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:

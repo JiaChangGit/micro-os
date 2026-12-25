@@ -63,10 +63,10 @@ p stats
 ## RTC 與 IRQ
 
 ```gdb
-p rtc_masked
-p irq_instance
+p service[1].masked
+p service[1].bound
 p/x task[1].pending
-p endpoint_ready
+p service[1].ready
 x/wx plat.rtc_base
 x/wx plat.rtc_base + 0x10
 x/wx plat.rtc_base + 0x14
@@ -75,6 +75,6 @@ x/wx plat.rtc_base + 0x18
 
 上面四個 MMIO 分別為 DR、IMSC、RIS、MIS。GIC IAR 讀取會改變 active state，不為了看 INTID 再讀一次；handler 在 `irq_acknowledge()` 讀取後，以原有局部變數 `id` 分派。`irq_disable()`、`irq_eoi()`、PL031 ICR 與 `SYS_IRQ_ACK` 各有不同責任，不能互相替代。
 
-RTC fault／exit 清理須先遮蔽 SPI，結束仍存在的 client call、失效 endpoint epoch、清 notification／binding／wait，才讓 root 得到死亡事件。`load_role(..., false)` 在 root 的 kernel stack 重建固定 RTC frame 與 data；重用已建立的頁表。用 `stats.restarts`、`stats.masked` 與重建前後 trace 比對資源，避免在 GDB 呼叫函式改變現場。
+RTC fault／exit 清理須先遮蔽 SPI，結束仍存在的 client call、失效 endpoint epoch、清 notification／binding／wait，才讓 root 得到死亡事件。`load_role(..., false)` 在 root 的 kernel stack 重建固定 RTC frame 與 data；重用已建立的頁表。用 `service[1].restarts`、`stats.masked` 與重建前後 trace 比對資源，避免在 GDB 呼叫函式改變現場。
 
 `p6-pending` 在實際 IRQ 到達、MIS 已為 1、device 尚未 clear 時注入 user fault；這是清理回歸測試。實際發現的缺陷與修正前輸出另記在 `docs/bugs.md`。

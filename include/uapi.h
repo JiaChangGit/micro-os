@@ -4,19 +4,21 @@
 #ifndef __ASSEMBLER__
 #include <stdint.h>
 
-#define UAPI_VERSION 1u
+#define UAPI_VERSION 2u
 #define USER_BOOTINFO_VA UINT64_C(0x003ff000)
 #define USER_IMAGE_VA UINT64_C(0x00400000)
 #define USER_STACK_TOP UINT64_C(0x00800000)
 #define USER_STACK_PAGES 4u
 #define USER_RTC_VA UINT64_C(0x20000000)
-#define RTC_RESTART_LIMIT 128u
+#define USER_UART_VA UINT64_C(0x20001000)
+#define RESTART_LIMIT 128u /* 每個可重啟的角色各自計算 */
 
-enum role_id { ROLE_ROOT, ROLE_RTC, ROLE_CLIENT, ROLE_COUNT };
+enum role_id { ROLE_ROOT, ROLE_RTC, ROLE_CLIENT, ROLE_SHELL, ROLE_COUNT };
 enum syscall_id {
     SYS_YIELD, SYS_LOG, SYS_EXIT = UAPI_SYS_EXIT, SYS_SLEEP,
     SYS_CALL, SYS_RECV, SYS_REPLY, SYS_WAIT, SYS_IRQ_ACK,
     SYS_READY, SYS_RESTART, SYS_WAIT_DEATH, SYS_REPORT, SYS_CLOCK,
+    SYS_STATUS, SYS_NOTE,
 };
 enum syscall_error {
     E_OK = 0, E_INVAL = -1, E_BAD_HANDLE = -2, E_RIGHTS = -3,
@@ -27,8 +29,9 @@ enum rtc_request { RTC_GET_TIME = 1, RTC_PING, RTC_WAIT_ALARM };
 struct boot_info {
     uint64_t version, role, instance, test_case;
     uint64_t rtc_va, endpoint, irq, control;
+    uint64_t uart_va, note;
 };
-_Static_assert(sizeof(struct boot_info) == 64, "BootInfo ABI");
+_Static_assert(sizeof(struct boot_info) == 80, "BootInfo ABI");
 
 #ifdef __aarch64__
 struct syscall_result { int64_t status; uint64_t word[5]; };

@@ -1,6 +1,6 @@
 # 分階段建置與驗收
 
-需求以 [project-contract.md](project-contract.md) 為準，數值與 ABI 見 [implementation.md](implementation.md)。P0–P7 各有實作及 validator；當前完成狀態由 `python3 tools/phase.py status` 讀取有效收據，不在文件手動維護 PASS。Gate ID 與相依關係以 [config/phases.json](../config/phases.json) 為準。
+需求以 [project-contract.md](project-contract.md) 為準，數值與 ABI 見 [implementation.md](implementation.md)。P0–P8 各有實作及 validator；當前完成狀態由 `python3 tools/phase.py status` 讀取有效收據，不在文件手動維護 PASS。Gate ID 與相依關係以 [config/phases.json](../config/phases.json) 為準。
 
 ## Phase 與實際驗收
 
@@ -14,8 +14,9 @@
 | P5 `p5-rtc` | PL031 `GET_TIME`／`PING`／`WAIT_ALARM`、READY 握手、IRQ notification／ACK | 四個個案涵蓋正常 IRQ、遮蔽裝置中斷造成有限 timeout、IRQ 先於 WAIT、client timeout 後 RTC 繼續等待及 late reply；另驗 alarm 秒數 0／4 拒絕及 pending 未清時 ACK 拒絕 |
 | P6 `p6-restart` | RTC fault／EXIT 共用清理、root 監督、固定槽位重建 | 一般 fault 與主動 EXIT 各重啟三次；另驗裝置 pending 時 fault 與死亡事件未取走前拒絕重啟。驗 instance／epoch 更新、固定舊 token 1 遭拒與 SPI 遮蔽 |
 | P7 `p7-regression`、`p7-demo` | 重啟回歸與端到端展示 | `p7-regression` 有兩個個案：100 次 fault／restart 後頁表頁數回到開機基線；`p7-limit` 重啟 128 次後再死亡一次，驗核心拒絕重建、等待的 client 收到死亡通知、之後的 CALL 立刻失敗、root 停手且系統繼續執行。demo 完成三次重啟後的 alarm RPC，並檢查 IPC 計數與 IRQ |
+| P8 `p8-play` | 互動模式：看板、命令列、四個小任務；shell 也能死亡與重啟 | 從序列埠送進一段真的按鍵，照順序做完四課；驗 shell 讀核心位址是 permission fault 且重啟兩次、每個角色各自計算世代、128 次用完後 shell 仍能處理命令、逾時後的遲到回覆被拒絕、按鍵由中斷送達；按鍵裡含退格、方向鍵與過長的一行。另以單元測試確認改壞的紀錄會被拒絕 |
 
-P2 為隔離測試使用合作式輪轉；P3 起採 root 0、RTC 1、client 2 的固定優先權，數字小者優先。三個角色優先權不同，沒有同優先權 round-robin 或 priority donation。P3 的 READY 集合是固定大小掃描，未配置 runqueue 節點。
+P2 為隔離測試使用合作式輪轉；P3 起採 root 0、RTC 1、client 2、shell 3 的固定優先權，數字小者優先。角色的優先權都不同，沒有同優先權 round-robin 或 priority donation。P3 的 READY 集合是固定大小掃描，未配置 runqueue 節點。
 
 ## 操作與交付
 
@@ -24,8 +25,8 @@ make all
 make check
 make test-p0
 make test-p1
-# 依序執行至 test-p7；完整驗收使用 make test。
-make phase-check PHASE=P7
+# 依序執行至 test-p8；完整驗收使用 make test。
+make phase-check PHASE=P8
 ```
 
 各 Phase 測試可以單獨執行；收據要依相同來源與相依順序通過，`phase.py check` 才接受。文件或程式變動也會使舊收據過期，完整重跑後再判定狀態。

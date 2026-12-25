@@ -18,25 +18,25 @@ flowchart LR
 
 ### 症狀和要檢查的條件
 
-修正前，RTC 完成 READY 且接收 client RPC 後執行 `SYS_EXIT`，guest 印出 `[PANIC] dead RTC exposed` 並以非零結束。見 [當時的 UART 紀錄](../evidence/rtc-exit-before.log)。這個訊息來自 `kernel/task.c` 的 `invariant()`：RTC 已為 `T_DEAD`，但 `rtc_masked` 不是 true 或 `endpoint_ready` 仍為 true。
+修正前，RTC 完成 READY 且接收 client RPC 後執行 `SYS_EXIT`，guest 印出 `[PANIC] dead RTC exposed` 並以非零結束。見 [當時的 UART 紀錄](../evidence/rtc-exit-before.log)。這個訊息來自 `kernel/task.c` 的 `invariant()`：RTC 已為 `T_DEAD`，但中斷沒有遮蔽，或入口仍然開著（現在的欄位是 `rtc->masked` 和 `rtc->ready`，訊息改成 `dead service exposed`）。
 
 僅憑這個 panic，不能直接判定是 IRQ handler 或裝置暫存器出錯。先提出可區分的方向：
 
 | 假設 | 下一步檢查 | 能說明什麼 |
 |---|---|---|
-| RTC 已設為 DEAD，但 endpoint 仍開啟 | 查看 `task[1].wait.state` 和 `endpoint_ready`，往回查 `SYS_EXIT` | 是否有狀態已死亡、外部仍可送請求的不一致 |
-| 死亡時沒有遮蔽 RTC SPI | 查看 `rtc_masked`，追 `irq_disable(plat.rtc_irq)` 的呼叫 | 軟體紀錄的 mask 狀態是否已更新；不能單靠此值代替實際 GIC 暫存器查證 |
+| RTC 已設為 DEAD，但 endpoint 仍開啟 | 查看 `task[1].wait.state` 和 `rtc->ready`，往回查 `SYS_EXIT` | 是否有狀態已死亡、外部仍可送請求的不一致 |
+| 死亡時沒有遮蔽 RTC SPI | 查看 `rtc->masked`，追 `irq_disable(plat.rtc_irq)` 的呼叫 | 軟體紀錄的 mask 狀態是否已更新；不能單靠此值代替實際 GIC 暫存器查證 |
 | 遺漏還在等待的 client | 查看 `rpc.active` 與 client 的 `T_REPLY` | 是否仍有 outstanding call；需再對照 `complete()` 的結果 |
 
 當時另一個定位方式是在 GDB 於 RTC 的 RECV 入口，將保存的 syscall 編號改成 EXIT。這是**刻意改寫現場的重現手法**，不是原本程式自然送出 EXIT 的證明；[當時的 GDB 紀錄](../evidence/rtc-exit-gdb.log)顯示改寫前 syscall 為 5，之後程序非零退出。以 GDB 改值可能引入其他影響，必須再對照未注入的 `p6-exit` 症狀。
 
 ### 根因與修正路徑
 
-舊路徑只把 RTC 改為 `T_DEAD`，沒有執行 endpoint、IRQ binding 與等待中的 client 的清理；到 scheduler 做 invariant 檢查時才偵測到不一致。現在 `SYS_EXIT` 對 RTC 呼叫 `rtc_fault()`，與 EL0 fault 使用同一組清理步驟：
+舊路徑只把 RTC 改為 `T_DEAD`，沒有執行 endpoint、IRQ binding 與等待中的 client 的清理；到 scheduler 做 invariant 檢查時才偵測到不一致。現在 `SYS_EXIT` 對 RTC 呼叫 `service_fault()`，與 EL0 fault 使用同一組清理步驟：
 
 ```mermaid
 flowchart TD
-    A[RTC SYS_EXIT 或 EL0 fault] --> B[rtc_fault: mask RTC SPI]
+    A[RTC SYS_EXIT 或 EL0 fault] --> B[service_fault: mask RTC SPI]
     B --> C{active exchange?}
     C -->|是| D[complete: client 收 E_PEER_DIED]
     C -->|否| E[關閉 endpoint 和 IRQ binding]
@@ -47,7 +47,7 @@ flowchart TD
     H --> I[root 取事件後可重建]
 ```
 
-沿 [`SYS_EXIT` 和 `rtc_fault()`](../../kernel/task.c) 找到每一步。`complete()` 以舊 epoch 先結束 active exchange，然後 `rtc_fault()` 才增加 epoch。重設 RTC stack 發生在 root 執行 `SYS_RESTART` 後的 `load_role()`；此時不能把 fault 發生時正在使用的 stack 直接當成可立即清除。
+沿 [`SYS_EXIT` 和 `service_fault()`](../../kernel/task.c) 找到每一步。`complete()` 以舊 epoch 先結束 active exchange，然後 `service_fault()` 才增加 epoch。重設 RTC stack 發生在 root 執行 `SYS_RESTART` 後的 `load_role()`；此時不能把 fault 發生時正在使用的 stack 直接當成可立即清除。
 
 ### 現在如何檢查
 
@@ -84,7 +84,7 @@ sequenceDiagram
 
 ### 追蹤資料來源
 
-對照 [`rtc_fault()`、`SYS_WAIT_DEATH` 和 `SYS_RESTART`](../../kernel/task.c)：
+對照 [`service_fault()`、`SYS_WAIT_DEATH` 和 `SYS_RESTART`](../../kernel/task.c)：
 
 1. RTC 死亡後，若 root 尚未等待，`death_pending` 保留事件；若 root 已在 `T_DEATH`，核心直接寫入 root frame 的返回欄位並喚醒它。
 2. `SYS_WAIT_DEATH` 消費 pending 事件時，將目前 RTC 的 `instance` 與 `epoch` 寫入 root frame 的 x1、x2，然後清 `death_pending`。
@@ -116,7 +116,7 @@ flowchart LR
     E --> F[tasks_start / load_role]
 ```
 
-目前 [`kernel/fdt.c`](../../kernel/fdt.c) 先檢查 size 和 64-bit 加法溢位，再以 `reserved_conflicts()` 比對兩個半開區間：核心保守區 `[0x40080000, 0x40200000)` 與固定 slot `[0x41000000, 0x41060000)`。半開區間的結束位址不包含在區間內，所以從 `0x41060000` 開始的保留區與 slot 相鄰但不重疊。
+目前 [`kernel/fdt.c`](../../kernel/fdt.c) 先檢查 size 和 64-bit 加法溢位，再以 `reserved_conflicts()` 比對兩個半開區間：核心保守區 `[0x40080000, 0x40200000)` 與固定 slot `[0x41000000, 0x41080000)`（四個 slot；修正當時只有三個，上界是 `0x41060000`）。半開區間的結束位址不包含在區間內，所以從 `0x41080000` 開始的保留區與 slot 相鄰但不重疊。
 
 觀察順序很重要：`boot_entry` 會在 `platform_parse()` 前清 BSS。對與核心映像重疊的保留區，即使 parser 現在拒絕，也不能聲稱防止了所有更早的載入或寫入。DTB reserve map 的結構可對照 [Devicetree Specification](https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html#memory-reservation-block)；本專案支援範圍仍以 parser 為準。
 

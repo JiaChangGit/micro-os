@@ -8,6 +8,10 @@ This README explains the idea for newcomers in Traditional Chinese; the [key-poi
 
 這是一個自己寫的小型作業系統核心，用來學一件事：**一個服務當掉時，系統怎麼不跟著倒，還能把它重新開起來**。它在 QEMU（用軟體模擬一台電腦的工具）裡執行，不需要 ARM 的開發板。
 
+![micro-os 的畫面：打 crash rtc，時鐘服務死掉又回來；再打 peek kernel，連打字的 shell 自己都死掉又回來，系統沒有停](docs/play.gif)
+
+上面三行是三個程式的狀態，下面可以打字。畫面裡先弄壞時鐘服務，再讓打字的程式去偷看核心的記憶體；兩個都死了，也都回來了。這是真的執行時錄下來的，重啟的過程放慢給人看，實際只要幾毫秒（在模擬器裡量的）。
+
 想直接看設計決定和驗證範圍，讀[重點報告](docs/key-points.md)。
 
 ## 先想像一間三個人的店
@@ -42,14 +46,21 @@ cd micro-os
 python3 tools/bootstrap.py
 ```
 
-照它列的指令裝好之後，建置並執行展示。兩個命令各約一秒：
+照它列的指令裝好之後，就可以玩：
 
 ```bash
-make all
+make play
+```
+
+畫面會帶你做四個小任務：弄壞時鐘服務、偷看不屬於你的記憶體、等不及先走、一直弄壞到系統不再重啟它。每一個都是照著打一行字。`help` 列出所有命令，`quit` 或 Ctrl-C 離開。
+
+想看核心自己記下的紀錄，執行另一個展示，約一秒：
+
+```bash
 make demo
 ```
 
-畫面會印出核心發生的事。找這幾行（數字可能不同）：
+找這幾行（數字可能不同）：
 
 | 印出的字 | 發生了什麼 |
 |---|---|
@@ -106,11 +117,11 @@ make toolcheck-target
 
 | 指令 | 用途 |
 |---|---|
-| `make all` | 建置三個 EL0 ELF、驗證並打包固定 segments、連結核心 Image、匯出平台 DTB |
+| `make all` | 建置四個 EL0 ELF、驗證並打包固定 segments、連結核心 Image、匯出平台 DTB |
 | `make check` | 檢查來源、設定、文件連結與 Python 工具測試 |
-| `make test-p0` 至 `make test-p7` | 重跑個別 Phase 的 host／guest validator |
+| `make test-p0` 至 `make test-p8` | 重跑個別 Phase 的 host／guest validator |
 | `make phase-status` | 顯示收據狀態；來源改動後舊結果會標為 STALE |
-| `make phase-check PHASE=P7` | 驗證 P7 及全部前置收據與原始證據 |
+| `make phase-check PHASE=P8` | 驗證 P8 及全部前置收據與原始證據 |
 | `make context PHASE=P5` | 取得該 Phase 的契約、前置條件與相關檔案 |
 
 建置輸出為 `build/kernel.elf`、`build/kernel.img`、`build/platform.dtb` 與 `build/user/*.elf`。Gate 收據在 `build/reports/gates/`；QEMU 原始輸出與命令在 `build/reports/qemu/`。`resource_delta` 只計算頁表頁數差異，不代表全部記憶體用量。
@@ -124,7 +135,7 @@ python3 tools/run_qemu.py --image build/kernel.img --case p5-client-timeout \
 
 Harness PASS 只驗程序退出、marker、panic 與清理條件；Phase validator 另驗 exception、IPC 計數、IRQ、instance／epoch 與重啟順序。Host sanitizer 測試不能替代 guest 硬體路徑。
 
-完成狀態由目前來源對應的 Gate 收據判定（`make phase-status`）。`make test` 執行工具檢查、host 測試及 P0–P7 Gate。預設映像含固定測試情境，沒有另外提供給應用程式長期使用的映像。
+完成狀態由目前來源對應的 Gate 收據判定（`make phase-status`）。`make test` 執行工具檢查、host 測試及 P0–P8 Gate。
 
 ## 原始碼與文件
 
@@ -132,7 +143,7 @@ Harness PASS 只驗程序退出、marker、panic 與清理條件；Phase validat
 |---|---|
 | `arch/aarch64/` | entry、vectors、頁表、GICv3 與 physical timer |
 | `kernel/task.c`、`kernel/state.c` | task、權限、等待、RPC、notification 與重啟 |
-| `user/`、`include/uapi.h` | root／RTC／client 與共用 syscall ABI |
+| `user/`、`include/uapi.h` | root／RTC／client／shell 與共用 syscall ABI |
 | [專案契約](docs/project-contract.md) | 範圍、角色、等待語意與不變量 |
 | [實作契約](docs/implementation.md) | 位址配置、ABI、排程、IRQ 與復原規則 |
 | [Phase 與驗收](docs/phases.md) | Gate 與目前測試涵蓋範圍 |

@@ -1,6 +1,6 @@
 # RTC 中斷、等待與重啟
 
-本章沿著一筆 `WAIT_ALARM`，追蹤資料如何從 client 進入 RTC、裝置如何通知核心，以及 RTC 在中途中止後如何恢復。RTC（Real-Time Clock）是時間裝置；GIC（Generic Interrupt Controller）負責中斷分派。建議先讀 `user/client.c`、`user/rtc.c`，再看 `kernel/task.c` 的 `syscall()`、`task_exception()`、`rtc_fault()` 和 `load_role()`。硬體中斷的暫存器操作在 `arch/aarch64/irq.c`；其他縮寫見[術語與縮寫](terms.md)。
+本章沿著一筆 `WAIT_ALARM`，追蹤資料如何從 client 進入 RTC、裝置如何通知核心，以及 RTC 在中途中止後如何恢復。RTC（Real-Time Clock）是時間裝置；GIC（Generic Interrupt Controller）負責中斷分派。建議先讀 `user/client.c`、`user/rtc.c`，再看 `kernel/task.c` 的 `syscall()`、`task_exception()`、`service_fault()` 和 `load_role()`。硬體中斷的暫存器操作在 `arch/aarch64/irq.c`；其他縮寫見[術語與縮寫](terms.md)。
 
 先建立一個觀念：**裝置狀態、GIC 狀態、核心 notification 與 thread 狀態是四種不同的狀態**。它們彼此影響，但清除其中一個不等於另外三個也已清除。
 
@@ -25,7 +25,7 @@ RTC 的 `SYS_RECV` 返回時，`request.word[0]` 對應 x1，存放 token；`req
 
 ## RTC 就緒及暫存器
 
-啟動與重啟都從 `user/rtc.c` 的 `user_main()` 開始。RTC 關閉 IMSC、寫 ICR 清除舊中斷，設定 CR，執行 `dsb sy`，然後呼叫 `SYS_READY`。核心驗證 endpoint 權限，確認 IMSC 和 RIS 都為 0，才記錄 `irq_instance`、設定 `endpoint_ready` 並解除 SPI mask。READY 成功之後，RTC 才能進入 RECV。
+啟動與重啟都從 `user/rtc.c` 的 `user_main()` 開始。RTC 關閉 IMSC、寫 ICR 清除舊中斷，設定 CR，執行 `dsb sy`，然後呼叫 `SYS_READY`。核心驗證 endpoint 權限，確認 IMSC 和 RIS 都為 0，才記錄 `rtc->bound`、設定 `rtc->ready` 並解除 SPI mask。READY 成功之後，RTC 才能進入 RECV。
 
 RTC 在 EL0 的 `boot->rtc_va` 是 `0x20000000`，僅 RTC 的頁表映射此裝置。下表的 offset 相對於該虛擬位址；核心則使用 FDT 提供的 `plat.rtc_base`。本機既有 QEMU 輸出中 physical base 為 `0x09010000`，仍應以本次執行的 `[PLATFORM]` 為準。
 
@@ -76,9 +76,9 @@ sequenceDiagram
 對照 [kernel/task.c](../../kernel/task.c) 的 RTC IRQ 分支，主要順序如下：
 
 ```c
-irq_disable(id); rtc_masked = true; ++stats.irq;
+irq_disable(id); rtc->masked = true; ++stats.irq;
 irq_eoi(id);
-if (endpoint_ready && irq_instance == task[1].instance && task[1].wait.state != T_DEAD) {
+if (rtc->ready && rtc->bound == task[1].instance && task[1].wait.state != T_DEAD) {
     task[1].pending |= IRQ_BIT;
     /* 後續依 RTC 的等待狀態決定是否喚醒。 */
 }
@@ -137,9 +137,9 @@ stateDiagram-v2
 
 圖中節點對應 `T_READY`、`T_RUNNING`、`T_RECV`、`T_NTFN`、`T_DEAD`。新 instance 的 thread 先成為 `T_READY`，被選中後進入 `T_RUNNING` 執行初始化；endpoint 要等 `SYS_READY` 成功後才對 CALL 開放。圖僅列本案例涉及的主要轉移。
 
-沿著 `rtc_fault()` 讀下列順序：
+沿著 `service_fault()` 讀下列順序：
 
-1. 遮蔽 RTC SPI，設定 `rtc_masked`。若有 active exchange，以原 token 和舊 epoch 完成 `E_PEER_DIED`。
+1. 遮蔽 RTC SPI，設定 `rtc->masked`。若有 active exchange，以原 token 和舊 epoch 完成 `E_PEER_DIED`。
 2. 關閉 endpoint、清除 IRQ instance binding，再遞增 epoch；清除 RTC notification，把 RTC 狀態改為 `T_DEAD`。`move()` 同時移除舊 deadline。
 3. 設定死亡事件；若 root 正在 `T_DEATH` 等待，寫入死亡 instance 與新 epoch 後喚醒 root。若 root 尚未等待，`death_pending` 保留事件供後續 `SYS_WAIT_DEATH` 取走。
 4. root 收到事件後呼叫 `SYS_RESTART`。核心要求 RTC 已 DEAD、死亡事件已取走、IRQ 已 masked、沒有 active exchange，並檢查重啟上限與 instance 是否用盡。若死亡事件仍 pending，重啟回 `E_BUSY`，避免事件被新 instance 覆蓋。
@@ -188,18 +188,18 @@ gdb-multiarch -q -x tools/gdbinit
 在 GDB 輸入：
 
 ```gdb
-break *rtc_fault
+break *service_fault
 continue
 p current
 p task[1].wait
 p rpc
 p epoch
-p rtc_masked
+p service[1].masked
 p/x *(unsigned int *)(plat.rtc_base + 0x14)
 p/x *(unsigned int *)(plat.rtc_base + 0x18)
 ```
 
-停在 `rtc_fault` 入口時，清理程式尚未開始；`rtc_masked` 可能已因 IRQ handler 而為 true，但不可據此推論此函式已完成。`p6-pending` 此處可對照 RIS／MIS 與 `rpc.active`，再用 `next` 或逐指令單步檢查 mask、completion、epoch 與 DEAD 的變化。編譯使用最佳化，C 單步可能跳行或讓局部變數不可用；可使用 `disassemble /m rtc_fault` 和 `stepi` 核對指令。停止 GDB 會改變執行時序，因此這不是效能量測。
+停在 `service_fault` 入口時，清理程式尚未開始；`rtc->masked` 可能已因 IRQ handler 而為 true，但不可據此推論此函式已完成。`p6-pending` 此處可對照 RIS／MIS 與 `rpc.active`，再用 `next` 或逐指令單步檢查 mask、completion、epoch 與 DEAD 的變化。編譯使用最佳化，C 單步可能跳行或讓局部變數不可用；可使用 `disassemble /m service_fault` 和 `stepi` 核對指令。停止 GDB 會改變執行時序，因此這不是效能量測。
 
 真實找到並修正的另一項問題是 RTC 執行 `SYS_EXIT` 時曾只設 DEAD，沒有關閉 endpoint 或完成等待；修正前觸發 `[PANIC] dead RTC exposed`。原始 UART／GDB 紀錄及修正位置見 [缺陷 005](../bugs.md)。`p6-exit` 是修正後的回歸，與上述刻意觸發 data abort 的 `p6-pending` 是不同情境。
 
@@ -209,4 +209,4 @@ p/x *(unsigned int *)(plat.rtc_base + 0x18)
 2. 若關閉 IMSC 後 MIS 已是 0，可以只憑這個值判定 ICR 已清除嗎？
 3. RTC fault 時 client 還在 `T_REPLY`，核心何時送出 `E_PEER_DIED`，又何時增加 epoch？
 
-核對：第一題是 `task[1].pending`，WAIT 會取走並清除 bits；第二題不行，須另看 RIS 與 ICR 清理步驟；第三題先以舊 token／epoch 完成 call，接著才增加 epoch。可對照 `SYS_WAIT`、`SYS_IRQ_ACK` 和 `rtc_fault()` 檢查。
+核對：第一題是 `task[1].pending`，WAIT 會取走並清除 bits；第二題不行，須另看 RIS 與 ICR 清理步驟；第三題先以舊 token／epoch 完成 call，接著才增加 epoch。可對照 `SYS_WAIT`、`SYS_IRQ_ACK` 和 `service_fault()` 檢查。

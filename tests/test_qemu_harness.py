@@ -138,6 +138,17 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(report["status"], "PASS")
         self.assertEqual(report["command"][report["command"].index("-append") + 1], "case=Q01")
 
+    def test_typed_keys_reach_the_guest_and_are_kept_as_evidence(self):
+        self.fake_qemu("""
+            if sys.stdin.buffer.read() != b'crash rtc\\r':
+                sys.exit(2)
+            print('[TEST] CASE=Q01 START')
+            print('[TEST] CASE=Q01 PASS')
+        """)
+        report, _ = self.run_fixture(typed="crash rtc\r")
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(Path(report["stdin_path"]).read_bytes(), b"crash rtc\r")
+
     def test_missing_or_nonexact_marker_fails(self):
         for line in ("[TEST] CASE=Q02 PASS", "[TEST] CASE=Q01 PASS extra", ""):
             with self.subTest(line=line):

@@ -8,8 +8,8 @@
 #define KSTACK_SIZE 8192u
 #define ROLE_BYTES UINT64_C(0x20000)
 #define FRAME_BASE UINT64_C(0x41000000)
-#define TASKS 4u
-#define IDLE 3u
+#define TASKS 5u
+#define IDLE 4u
 #define IRQ_BIT 1u
 #define MAX_MS 10000u
 
@@ -24,21 +24,31 @@ static struct task task[TASKS];
 static unsigned char stacks[TASKS][KSTACK_SIZE] __attribute__((aligned(4096)));
 static unsigned current = IDLE, test_id, baseline_tables;
 static const char *test_name;
-static uint64_t frequency, epoch = 1, irq_instance;
-static bool endpoint_ready, rtc_masked = true, death_pending;
+static uint64_t frequency, epoch = 1, note;
+static unsigned death_pending; /* 每個角色一個 bit */
+static bool note_pending;
+/* 可重啟的角色：RTC 擁有時鐘中斷，shell 擁有鍵盤中斷。 */
+static struct service {
+    uint64_t masked_status, raw_status, bound, died_at, recover_us, fault;
+    uint32_t irq, bit;
+    unsigned restarts;
+    bool masked, ready;
+} service[ROLE_COUNT];
+static struct service *const rtc = &service[ROLE_RTC];
 static struct exchange rpc;
 static struct {
     unsigned svc, invalid, bad_pointer, continued, fault_ec;
     uint64_t fault_far;
     unsigned timer_irq, preemptions, sleep_wake, idle;
     unsigned calls, replies, busy, timeout, stale, denied, completed;
-    unsigned alarm, irq, device_timeout, early, ack, ack_rejected;
-    unsigned restarts, peer_died, old_token, masked;
+    unsigned keyboard, alarm, irq, device_timeout, early, ack, ack_rejected;
+    unsigned peer_died, old_token, masked;
 } stats;
 
 extern void enter_frame(struct trap *) __attribute__((noreturn));
 
 static bool isolation(void) { return test_id >= CASE_P2_MMIO && test_id <= CASE_P2_FP; }
+static bool restartable(uint64_t id) { return id == ROLE_RTC || id == ROLE_SHELL; }
 static uint64_t frame_base(unsigned id) { return FRAME_BASE + ROLE_BYTES * id; }
 static void move(unsigned id, enum task_state state, uint64_t deadline)
 {
@@ -70,7 +80,7 @@ static void sync_code(uint64_t base, uint64_t size)
     __asm__ volatile("dsb ish; ic iallu; dsb ish; isb" ::: "memory");
 }
 
-static void load_role(unsigned id, bool first)
+static void load_role(unsigned id, bool first, uint64_t restart_note)
 {
     struct task *t = &task[id];
     const struct user_image *image = &user_images[id];
@@ -99,11 +109,16 @@ static void load_role(unsigned id, bool first)
                 panic("stack mapping");
         if (id == ROLE_RTC && vm_map_user(t->root, USER_RTC_VA, plat.rtc_base, VM_DEVICE | VM_WRITE))
             panic("RTC mapping");
+        if (id == ROLE_SHELL && vm_map_user(t->root, USER_UART_VA, plat.uart_base, VM_DEVICE))
+            panic("UART mapping");
+        if (id == ROLE_SHELL && !(vm_query(t->root, USER_UART_VA) & (UINT64_C(1) << 7))) panic("UART writable by shell");
         if (vm_query(t->root, USER_STACK_TOP - 0x5000) & 1) panic("stack guard mapped");
     }
     struct boot_info *bi = (void *)(uintptr_t)base;
     *bi = (struct boot_info){UAPI_VERSION, id, t->instance, test_id,
-        id == ROLE_RTC ? USER_RTC_VA : 0, 1, id == ROLE_RTC ? 2 : 0, id == ROLE_ROOT ? 3 : 0};
+        id == ROLE_RTC ? USER_RTC_VA : 0, 1, restartable(id) ? 2 : 0,
+        id == ROLE_ROOT || id == ROLE_SHELL ? 3 : 0,
+        id == ROLE_SHELL ? USER_UART_VA : 0, restart_note};
     memset(stacks[id], 0, KSTACK_SIZE);
     t->frame = (struct trap *)(void *)(stacks[id] + KSTACK_SIZE - sizeof(struct trap));
     t->frame->elr = image->entry;
@@ -129,8 +144,9 @@ static void invariant(void)
     }
     if (running > 1) panic("multiple running tasks");
     if (rpc.active && task[rpc.client].wait.state != T_REPLY) panic("exchange wait invariant");
-    if (task[ROLE_RTC].wait.state == T_DEAD && (!rtc_masked || endpoint_ready))
-        panic("dead RTC exposed");
+    for (unsigned n = 0; n < ROLE_COUNT; ++n)
+        if (restartable(n) && task[n].wait.state == T_DEAD && (!service[n].masked || service[n].ready))
+            panic("dead service exposed");
     if (stats.completed != stats.replies + stats.timeout + stats.peer_died)
         panic("exchange completion accounting");
 }
@@ -204,39 +220,63 @@ static _Noreturn void idle_loop(void)
     for (;;) __asm__ volatile("wfi" ::: "memory");
 }
 
-static void rtc_fault(struct trap *frame)
+/* 一次交給 root 一件事；note 只留最後一個值，不排隊。 */
+static bool take_event(struct trap *f)
 {
-    if (!isolation()) irq_disable(plat.rtc_irq);
-    rtc_masked = true;
-    ++stats.masked;
-    /* 原 client 必須在 epoch 更新前以原 exchange identity 完成。 */
-    if (rpc.active && !complete(rpc.token, E_PEER_DIED, NULL, 2)) panic("peer completion");
-    endpoint_ready = false;
-    irq_instance = 0;
-    if (epoch == UINT64_MAX) panic("endpoint epoch exhausted");
-    ++epoch;
-    task[ROLE_RTC].pending = 0;
-    move(ROLE_RTC, T_DEAD, 0);
-    death_pending = true;
-    kprintf("[DEATH] role=1 instance=%lu epoch=%lu esr=0x%lx far=0x%lx masked=1 device_pending=%u\n",
-            task[1].instance, epoch, frame->esr, frame->far, mmio_read(plat.rtc_base + 0x14) & 1);
-    if (task[ROLE_ROOT].wait.state == T_DEATH) {
-        task[0].frame->x[1] = task[1].instance;
-        task[0].frame->x[2] = epoch;
-        wake(ROLE_ROOT, E_OK);
-        death_pending = false;
-    }
+    unsigned role = 0;
+    while (role < ROLE_COUNT && !(death_pending & (1u << role))) ++role;
+    if (role == ROLE_COUNT && !note_pending) return false;
+    bool died = role < ROLE_COUNT;
+    f->x[1] = died ? task[role].instance : 0;
+    f->x[2] = epoch;
+    f->x[3] = died ? role : 0;
+    f->x[4] = note;
+    f->x[5] = !died;
+    if (died) death_pending &= ~(1u << role);
+    else note_pending = false;
+    return true;
+}
+static void tell_root(void)
+{
+    if (task[ROLE_ROOT].wait.state == T_DEATH && take_event(task[ROLE_ROOT].frame)) wake(ROLE_ROOT, E_OK);
+}
+
+static void service_fault(unsigned id, struct trap *frame)
+{
+    struct service *s = &service[id];
+    if (!isolation()) irq_disable(s->irq);
+    s->masked = true;
+    s->ready = false;
+    s->bound = 0;
+    s->died_at = timer_now();
+    s->fault = (frame->esr >> 26) == 21 ? 0 : frame->far; /* 自己 EXIT 時沒有出錯的位址 */
+    if (id == ROLE_RTC) {
+        ++stats.masked;
+        /* 原 client 必須在 epoch 更新前以原 exchange identity 完成。 */
+        if (rpc.active && !complete(rpc.token, E_PEER_DIED, NULL, 2)) panic("peer completion");
+        if (epoch == UINT64_MAX) panic("endpoint epoch exhausted");
+        ++epoch;
+    } else if (rpc.active && rpc.client == id) panic("running client owns an exchange");
+    task[id].pending = 0;
+    move(id, T_DEAD, 0);
+    death_pending |= 1u << id;
+    kprintf("[DEATH] role=%u instance=%lu epoch=%lu esr=0x%lx far=0x%lx masked=1 device_pending=%u\n",
+            id, task[id].instance, epoch, frame->esr, frame->far, (mmio_read(s->raw_status) & s->bit) != 0);
+    tell_root();
 }
 
 enum object_type { OBJ_ENDPOINT, OBJ_IRQ, OBJ_CONTROL };
-enum rights { R_CALL = 1, R_RECV = 2, R_READY = 4, R_WAIT = 8, R_ACK = 16, R_RESTART = 32, R_DEATH = 64 };
+enum rights { R_CALL = 1, R_RECV = 2, R_READY = 4, R_WAIT = 8, R_ACK = 16, R_RESTART = 32, R_DEATH = 64,
+              R_STATUS = 128, R_NOTE = 256 };
 static int capability(uint64_t handle, enum object_type type, unsigned right)
 {
     enum object_type actual;
     unsigned available;
     if (handle == 1) { actual = OBJ_ENDPOINT; available = current == ROLE_RTC ? R_RECV | R_READY : R_CALL; }
     else if (handle == 2 && current == ROLE_RTC) { actual = OBJ_IRQ; available = R_WAIT | R_ACK; }
-    else if (handle == 3 && current == ROLE_ROOT) { actual = OBJ_CONTROL; available = R_RESTART | R_DEATH; }
+    else if (handle == 2 && current == ROLE_SHELL) { actual = OBJ_IRQ; available = R_WAIT | R_ACK | R_READY; }
+    else if (handle == 3 && current == ROLE_ROOT) { actual = OBJ_CONTROL; available = R_RESTART | R_DEATH | R_STATUS; }
+    else if (handle == 3 && current == ROLE_SHELL) { actual = OBJ_CONTROL; available = R_NOTE; } /* 只能留話 */
     else { ++stats.denied; return E_BAD_HANDLE; }
     if (actual != type) { ++stats.denied; return E_BAD_HANDLE; }
     if (!(available & right)) { ++stats.denied; return E_RIGHTS; }
@@ -246,6 +286,7 @@ static int capability(uint64_t handle, enum object_type type, unsigned right)
 static _Noreturn void report(uint64_t success, uint64_t code)
 {
     if (success != 1) {
+        console_mute(false);
         kprintf("[USER_FAIL] role=%u code=%lu\n", current, code);
         panic("user assertion");
     }
@@ -264,7 +305,9 @@ static _Noreturn void report(uint64_t success, uint64_t code)
         kprintf("[RTC] alarm=%u irq=%u timeout=%u early=%u ack=%u ack_rejected=%u\n",
             stats.alarm, stats.irq, stats.device_timeout, stats.early, stats.ack, stats.ack_rejected);
         kprintf("[RESTART] count=%u peer_died=%u old_token=%u masked=%u resource_delta=%u\n",
-            stats.restarts, stats.peer_died, stats.old_token, stats.masked, vm_table_pages() - baseline_tables);
+            rtc->restarts, stats.peer_died, stats.old_token, stats.masked, vm_table_pages() - baseline_tables);
+        if (test_id == CASE_PLAY)
+            kprintf("[SHELL] restarts=%u keyboard_irq=%u\n", service[ROLE_SHELL].restarts, stats.keyboard);
     }
     kprintf("[TEST] CASE=%s PASS\n", test_name);
     test_exit(0);
@@ -282,16 +325,17 @@ static void syscall(struct trap *f)
     }
     int error;
     uint64_t deadline;
+    struct service *own = &service[current];
     switch (nr) {
     case SYS_YIELD: break;
     case SYS_LOG:
         if (a[1] > 256 || !vm_user_range(task[current].root, a[0], a[1], false)) {
             ++stats.bad_pointer; result(current, E_FAULT); break;
         }
-        for (uint64_t n = 0; n < a[1]; ++n) kprintf("%s", (char[2]){((char *)(uintptr_t)a[0])[n], 0});
+        console_write((const char *)(uintptr_t)a[0], a[1]);
         break;
     case SYS_EXIT:
-        if (current == ROLE_RTC) rtc_fault(f);
+        if (restartable(current)) service_fault(current, f);
         else panic("fixed role exited");
         break;
     case SYS_SLEEP:
@@ -306,7 +350,7 @@ static void syscall(struct trap *f)
         if (error) result(current, error);
         else if (!deadline) result(current, E_INVAL);
         else if (task[1].wait.state == T_DEAD) result(current, E_PEER_DIED);
-        else if (!endpoint_ready) result(current, E_NOT_READY);
+        else if (!rtc->ready) result(current, E_NOT_READY);
         else if (task[1].wait.state != T_RECV || rpc.active) { ++stats.busy; result(current, E_BUSY); }
         else {
             if (!exchange_open(&rpc, current, epoch)) { result(current, E_LIMIT); break; }
@@ -323,7 +367,7 @@ static void syscall(struct trap *f)
         deadline = deadline_ms(a[1]);
         if (error) result(current, error);
         else if (!deadline) result(current, E_INVAL);
-        else if (!endpoint_ready) result(current, E_NOT_READY);
+        else if (!rtc->ready) result(current, E_NOT_READY);
         else move(current, T_RECV, deadline);
         break;
     case SYS_REPLY:
@@ -339,32 +383,37 @@ static void syscall(struct trap *f)
         deadline = deadline_ms(a[1]);
         if (error) result(current, error);
         else if (!deadline) result(current, E_INVAL);
-        else if (!endpoint_ready || irq_instance != task[current].instance) result(current, E_NOT_READY);
+        else if (!own->ready || own->bound != task[current].instance) result(current, E_NOT_READY);
         else if (task[current].pending) {
-            ++stats.early;
+            stats.early += current == ROLE_RTC;
             f->x[1] = task[current].pending; task[current].pending = 0;
         } else move(current, T_NTFN, deadline);
         break;
     case SYS_IRQ_ACK:
         error = capability(a[0], OBJ_IRQ, R_ACK);
         if (error) result(current, error);
-        else if (!endpoint_ready || irq_instance != task[current].instance) result(current, E_NOT_READY);
-        else if (mmio_read(plat.rtc_base + 0x18) & 1) { ++stats.ack_rejected; result(current, E_BUSY); }
-        else {
+        else if (!own->ready || own->bound != task[current].instance) result(current, E_NOT_READY);
+        else if (mmio_read(own->masked_status) & own->bit) {
+            stats.ack_rejected += current == ROLE_RTC;
+            result(current, E_BUSY);
+        } else {
             task[current].pending = 0;
-            irq_enable(plat.rtc_irq); rtc_masked = false; ++stats.ack;
+            irq_enable(own->irq); own->masked = false;
+            stats.ack += current == ROLE_RTC;
         }
         break;
     case SYS_READY:
-        error = capability(a[0], OBJ_ENDPOINT, R_READY);
+        error = capability(a[0], current == ROLE_SHELL ? OBJ_IRQ : OBJ_ENDPOINT, R_READY);
         if (error) result(current, error);
-        else if (endpoint_ready) result(current, E_BUSY);
-        else if (mmio_read(plat.rtc_base + 0x10) || mmio_read(plat.rtc_base + 0x14))
+        else if (own->ready) result(current, E_BUSY);
+        else if (current == ROLE_RTC && (mmio_read(plat.rtc_base + 0x10) || mmio_read(plat.rtc_base + 0x14)))
             result(current, E_NOT_READY);
         else {
-            irq_instance = task[current].instance;
-            endpoint_ready = true;
-            irq_enable(plat.rtc_irq); rtc_masked = false;
+            if (current == ROLE_SHELL) console_listen();
+            own->bound = task[current].instance;
+            own->ready = true;
+            irq_enable(own->irq); own->masked = false;
+            if (own->died_at) own->recover_us = (timer_now() - own->died_at) * 1000000 / frequency;
         }
         break;
     case SYS_WAIT_DEATH:
@@ -372,30 +421,50 @@ static void syscall(struct trap *f)
         deadline = deadline_ms(a[1]);
         if (error) result(current, error);
         else if (!deadline) result(current, E_INVAL);
-        else if (death_pending) { death_pending = false; f->x[1] = task[1].instance; f->x[2] = epoch; }
-        else move(current, T_DEATH, deadline);
+        else if (!take_event(f)) move(current, T_DEATH, deadline);
         break;
     case SYS_RESTART:
         error = capability(a[0], OBJ_CONTROL, R_RESTART);
         if (error) result(current, error);
-        else if (task[1].wait.state != T_DEAD) result(current, E_BUSY);
-        else if (death_pending) {
-            kprintf("[RESTART_WAIT] instance=%lu epoch=%lu\n", task[1].instance, epoch);
+        else if (!restartable(a[1]) || !task[a[1]].root) result(current, E_INVAL); /* 沒載入的角色也不行 */
+        else if (task[a[1]].wait.state != T_DEAD) result(current, E_BUSY);
+        else if (death_pending & (1u << a[1])) {
+            kprintf("[RESTART_WAIT] instance=%lu epoch=%lu\n", task[a[1]].instance, epoch);
             result(current, E_BUSY);
         }
-        else if (stats.restarts == RTC_RESTART_LIMIT || task[1].instance == UINT64_MAX) {
-            kprintf("[RESTART_LIMIT] count=%u instance=%lu epoch=%lu\n", stats.restarts, task[1].instance, epoch);
+        else if (service[a[1]].restarts == RESTART_LIMIT || task[a[1]].instance == UINT64_MAX) {
+            kprintf("[RESTART_LIMIT] count=%u instance=%lu epoch=%lu\n",
+                    service[a[1]].restarts, task[a[1]].instance, epoch);
             result(current, E_LIMIT);
         }
         else {
-            if (!rtc_masked || rpc.active) panic("restart before cleanup");
-            ++task[1].instance;
-            ++stats.restarts;
-            /* 此時在 root stack；RTC 的舊 stack 已不在使用中。 */
-            load_role(ROLE_RTC, false);
-            f->x[1] = task[1].instance;
-            kprintf("[REBUILD] instance=%lu epoch=%lu tables=%u\n", task[1].instance, epoch, vm_table_pages());
+            unsigned id = (unsigned)a[1];
+            if (!service[id].masked || (id == ROLE_RTC && rpc.active)) panic("restart before cleanup");
+            ++task[id].instance;
+            ++service[id].restarts;
+            /* 此時在 root stack；要重建的角色的舊 stack 已不在使用中。 */
+            load_role(id, false, a[2]);
+            f->x[1] = task[id].instance;
+            kprintf("[REBUILD] instance=%lu epoch=%lu tables=%u role=%u\n",
+                    task[id].instance, epoch, vm_table_pages(), id);
         }
+        break;
+    case SYS_STATUS:
+        error = capability(a[0], OBJ_CONTROL, R_STATUS);
+        if (error) result(current, error);
+        else if (a[1] >= ROLE_COUNT) result(current, E_INVAL);
+        else {
+            f->x[1] = task[a[1]].wait.state != T_DEAD;
+            f->x[2] = task[a[1]].instance;
+            f->x[3] = service[a[1]].restarts;
+            f->x[4] = service[a[1]].fault;
+            f->x[5] = service[a[1]].recover_us;
+        }
+        break;
+    case SYS_NOTE:
+        error = capability(a[0], OBJ_CONTROL, R_NOTE);
+        if (error) result(current, error);
+        else { note = a[1]; note_pending = true; tell_root(); }
         break;
     case SYS_REPORT: report(a[0], a[1]);
     default: ++stats.invalid; result(current, E_NOSYS); break;
@@ -418,14 +487,17 @@ struct trap *task_exception(struct trap *frame, unsigned kind)
             if (current != ROLE_ROOT && task[0].wait.state == T_READY && current != IDLE)
                 ++stats.preemptions;
             irq_eoi(id);
-        } else if (id == plat.rtc_irq) {
-            irq_disable(id); rtc_masked = true; ++stats.irq;
+        } else if (id == plat.rtc_irq || (plat.uart_irq && id == plat.uart_irq)) {
+            unsigned role = id == plat.rtc_irq ? ROLE_RTC : ROLE_SHELL;
+            struct task *owner = &task[role];
+            irq_disable(id); service[role].masked = true;
+            if (role == ROLE_RTC) ++stats.irq; else ++stats.keyboard;
             irq_eoi(id);
-            if (endpoint_ready && irq_instance == task[1].instance && task[1].wait.state != T_DEAD) {
-                task[1].pending |= IRQ_BIT;
-                if (task[1].wait.state == T_NTFN) {
-                    task[1].frame->x[1] = task[1].pending; task[1].pending = 0;
-                    wake(1, E_OK);
+            if (service[role].ready && service[role].bound == owner->instance && owner->wait.state != T_DEAD) {
+                owner->pending |= IRQ_BIT;
+                if (owner->wait.state == T_NTFN) {
+                    owner->frame->x[1] = owner->pending; owner->pending = 0;
+                    wake(role, E_OK);
                 }
             }
         } else if (id < 1020) { irq_eoi(id); panic("unbound IRQ"); }
@@ -438,9 +510,10 @@ struct trap *task_exception(struct trap *frame, unsigned kind)
             stats.fault_ec = (unsigned)(frame->esr >> 26);
             stats.fault_far = stats.fault_ec == 7 ? 0 : frame->far;
             move(current, T_DEAD, 0);
-        } else if (current == ROLE_RTC) rtc_fault(frame);
+        } else if (restartable(current)) service_fault(current, frame);
         else panic("unrecoverable user role");
     } else {
+        console_mute(false);
         kprintf("[KERNEL_FAULT] kind=%u esr=0x%lx far=0x%lx elr=0x%lx spsr=0x%lx\n",
                 kind, frame->esr, frame->far, frame->elr, frame->spsr);
         panic("unexpected EL1 exception");
@@ -460,6 +533,7 @@ void tasks_start(const char *name)
         {"p6-event", CASE_P6_EVENT},
         {"p7-regression", CASE_P7_REGRESSION}, {"p7-demo", CASE_P7_DEMO},
         {"p7-limit", CASE_P7_LIMIT},
+        {"play", CASE_PLAY}, {"p8-play", CASE_PLAY}, /* 同一套程式；p8-play 另外印核心紀錄 */
     };
     for (size_t n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n)
         if (!strcmp(name, cases[n].name)) test_id = cases[n].id;
@@ -474,10 +548,18 @@ void tasks_start(const char *name)
     frequency = timer_frequency();
     if (frequency < 1000 || frequency > UINT64_C(10000000000)) panic("counter frequency range");
     if (!isolation()) irq_init(&plat);
+    *rtc = (struct service){.masked_status = plat.rtc_base + 0x18, .raw_status = plat.rtc_base + 0x14,
+                            .irq = plat.rtc_irq, .bit = 1, .masked = true};
+    service[ROLE_SHELL] = (struct service){.masked_status = plat.uart_base + 0x40, .raw_status = plat.uart_base + 0x3c,
+                                           .irq = plat.uart_irq, .bit = 1u << 4, .masked = true};
+    bool play = test_id == CASE_PLAY;
+    if (play && !plat.uart_irq) panic("UART IRQ missing");
     for (unsigned n = 0; n < ROLE_COUNT; ++n) {
         task[n].instance = 1;
         task[n].priority = n;
-        load_role(n, true);
+        /* client 與 shell 只載入一個：測試情境由 client 發問，互動時由 shell。 */
+        if (n == (play ? ROLE_CLIENT : ROLE_SHELL)) move(n, T_DEAD, 0);
+        else load_role(n, true, 0);
     }
     task[IDLE].frame = (struct trap *)(void *)(stacks[IDLE] + KSTACK_SIZE - sizeof(struct trap));
     task[IDLE].frame->elr = (uintptr_t)idle_loop;

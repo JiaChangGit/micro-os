@@ -51,7 +51,7 @@ static bool reserved_conflicts(uint64_t address, uint64_t size)
 {
     uint64_t end = address + size;
     return (address < UINT64_C(0x40200000) && end > UINT64_C(0x40080000)) ||
-           (address < UINT64_C(0x41060000) && end > UINT64_C(0x41000000));
+           (address < UINT64_C(0x41080000) && end > UINT64_C(0x41000000));
 }
 
 static bool cells(const uint8_t *p, uint32_t count, uint64_t *value)
@@ -95,7 +95,8 @@ static bool interrupt(const struct node *n, uint32_t index, uint32_t type,
 }
 
 static bool finish(const struct node *n, struct platform *p, uint32_t *seen,
-                   uint32_t *gic_parent, uint32_t *rtc_parent, uint32_t *timer_parent)
+                   uint32_t *gic_parent, uint32_t *rtc_parent, uint32_t *timer_parent,
+                   uint32_t *uart_parent)
 {
     if (n->chosen && n->enabled) {
         if (*seen & CHOSEN)
@@ -117,9 +118,10 @@ static bool finish(const struct node *n, struct platform *p, uint32_t *seen,
         p->ram_size = size;
         break;
     case UART:
-        if (size < 0x1000)
+        if (size < 0x1000 || (n->irq && !interrupt(n, 0, 0, &p->uart_irq)))
             return false;
         p->uart_base = base;
+        *uart_parent = n->irq ? n->irq_parent : 0;
         break;
     case RTC:
         if (size < 0x1000 || !interrupt(n, 0, 0, &p->rtc_irq))
@@ -253,7 +255,7 @@ int platform_parse(const void *blob, size_t available, struct platform *out)
     struct platform result = {0};
     struct node stack[MAX_DEPTH];
     uint32_t pos = so, end = so + sn, seen = 0;
-    uint32_t gic_parent = 0, rtc_parent = 0, timer_parent = 0;
+    uint32_t uart_parent = 0, gic_parent = 0, rtc_parent = 0, timer_parent = 0;
     int depth = -1;
     bool root_seen = false, root_closed = false;
     while (pos <= end && end - pos >= 4) {
@@ -283,7 +285,7 @@ int platform_parse(const void *blob, size_t available, struct platform *out)
             stack[++depth] = n;
             root_seen = true;
         } else if (token == 2) {
-            if (depth < 0 || !finish(&stack[depth], &result, &seen, &gic_parent, &rtc_parent, &timer_parent))
+            if (depth < 0 || !finish(&stack[depth], &result, &seen, &gic_parent, &rtc_parent, &timer_parent, &uart_parent))
                 return -1;
             if (--depth < 0)
                 root_closed = true;
@@ -305,7 +307,8 @@ int platform_parse(const void *blob, size_t available, struct platform *out)
             if (!root_closed || depth != -1 || pos != end || (seen & (MEMORY | UART)) != (MEMORY | UART))
                 return -1;
             if (((seen & RTC) && (!gic_parent || rtc_parent != gic_parent)) ||
-                ((seen & TIMER) && (!gic_parent || timer_parent != gic_parent)))
+                ((seen & TIMER) && (!gic_parent || timer_parent != gic_parent)) ||
+                (result.uart_irq && (!gic_parent || uart_parent != gic_parent)))
                 return -1;
             result.dtb_size = total;
             *out = result;

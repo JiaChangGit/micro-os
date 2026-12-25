@@ -16,7 +16,7 @@ description: "Build, review, and debug the fixed-role AArch64 microkernel in mic
 ## 實作前要釘清的事
 
 - 對應 Phase 的 ABI、資料版面、擁有者與狀態轉移要能在文件／程式定義中找到。未凍結的數值先完成當期契約，勿從別章猜值。
-- 保留固定 root／RTC／client、各一 thread、單核心 TCG。RTC `WAIT_ALARM` 是同步 RPC；忙碌回 E_BUSY，不擴成多 client queue。
+- 保留固定 root／RTC／client（互動模式由 shell 取代 client）、各一 thread、單核心 TCG。RTC `WAIT_ALARM` 是同步 RPC；忙碌回 E_BUSY，不擴成多 client queue。
 - client reply wait 與 RTC IRQ wait 是不同等待記錄。client timeout 不會取消硬體 alarm；RTC 自己有有限期限與收尾，late reply 回 E_STALE。
 - IRQ pending／GIC active／notification／thread state 分別觀測。GIC IAR 讀取有副作用，記錄 handler 的既有讀值。
 - 重啟固定 RTC 槽位仍須 instance／epoch、清除舊通知與失效 token。清理完成才可重啟；current kernel stack 由安全的 scheduler context 處理。

@@ -9,7 +9,7 @@ from unittest import mock
 
 from tools.gates import (
     P2_FAULTS, demo_assertions, dts_platform, guest_record, host_assertions, p1_vm_assertions,
-    p2_assertions, p3_assertions, p4_assertions, p5_assertions, pending_death_event_assertions, pending_restart_assertions, restart_limit_assertions,
+    p2_assertions, p3_assertions, p4_assertions, p5_assertions, pending_death_event_assertions, pending_restart_assertions, play_assertions, restart_limit_assertions,
     restart_assertions, run_guest_cases, write_receipt,
 )
 from tools.phase import phase_statuses
@@ -25,6 +25,7 @@ DTS = '''/dts-v1/;
     pl011@9000000 {
         compatible = "arm,pl011", "arm,primecell";
         reg = <0x0 0x9000000 0x0 0x1000>;
+        interrupts = <0x00 0x01 0x04>;
     };
     pl031@9010000 {
         compatible = "arm,pl031", "arm,primecell";
@@ -120,6 +121,7 @@ class GateWriterTests(unittest.TestCase):
         self.assertEqual(platform["gicr"], 0x80A0000)
         self.assertEqual(platform["rtc_irq"], 34)
         self.assertEqual(platform["timer_irq"], 30)
+        self.assertEqual(platform["uart_irq"], 33)
         self.assertEqual(platform["ram_size"], 512 * 1024 * 1024)
 
     def test_duplicate_or_missing_dtc_device_is_rejected(self):
@@ -256,6 +258,41 @@ class GateWriterTests(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 self.assertFalse(all(item["passed"] for item in restart_limit_assertions(changed)))
+
+    def test_play_checker_reads_past_the_board_and_rejects_broken_sessions(self):
+        board = "\x1b7\x1b[3;1H\x1b[2K| rtc     \x1b[1;37;41mDEAD \x1b[0m   gen 1\x1b[3;62H|\x1b8"
+        death = "[DEATH] role={} instance={} epoch=2 esr={} far={} masked=1 device_pending=0\n"
+        log = "\n\x1b[36mLesson 1 of 4: break the clock.\x1b[0m\n" + board
+        for instance in range(1, 130):
+            log += death.format(1, instance, "0x92000006", "0x1000")
+            if instance < 129:
+                log += f"[REBUILD] instance={instance + 1} epoch=2 tables=28 role=1\n"
+            if instance == 1:
+                log += "Lesson 2 of 4\n" + board + death.format(3, 1, "0x9200000e", "0x40080000")
+                log += "[REBUILD] instance=2 epoch=2 tables=28 role=3\nLesson 3 of 4\nthe kernel refused the answer\nLesson 4 of 4\n"
+                log += death.format(3, 2, "0x92000006", "0x1000") + "[REBUILD] instance=3 epoch=2 tables=28 role=3\n"
+        log += "[RESTART_LIMIT] count=128 instance=129 epoch=130\nAll 4 lessons done.\nrtc is gone for good\n"
+        log += "I do not know that one. Type help.\nStopped because you asked\n"
+        log += "[IPC] calls=140 replies=10 busy=0 timeout=1 stale=129 denied=3 completed=140 once=1\n"
+        log += "[RESTART] count=128 peer_died=129 old_token=128 masked=129 resource_delta=0\n[SHELL] restarts=2 keyboard_irq=99\n"
+        self.assertEqual([item["name"] for item in play_assertions(log) if not item["passed"]], [])
+        for name, old, new in (
+            ("lessons_finish_in_order", "All 4 lessons done", "stuck"),
+            ("only_services_died", death.format(3, 2, "0x92000006", "0x1000"), death.format(0, 2, "0x92000006", "0x1000")),
+            ("rtc_used_every_restart", "count=128 peer_died", "count=127 peer_died"),
+            ("shell_died_twice_and_came_back", "restarts=2 keyboard", "restarts=1 keyboard"),
+            ("each_role_counts_its_own_generations", "instance=3 epoch=2 tables=28 role=3", "instance=9 epoch=2 tables=28 role=3"),
+            ("kernel_read_was_a_permission_fault", "0x9200000e", "0x92000006"),
+            ("late_answer_refused", "the kernel refused the answer", "both answers arrived"),
+            ("every_call_completed_once", "completed=140", "completed=139"),
+            ("keys_arrived_by_interrupt", "keyboard_irq=99", "keyboard_irq=0"),
+            ("shell_works_after_rtc_is_gone", "I do not know that one", ""),
+            ("board_showed_the_death", "\x1b[1;37;41mDEAD ", "\x1b[1;32mALIVE"),
+            ("fixed_resource_baseline_restored", "resource_delta=0", "resource_delta=1"),
+        ):
+            with self.subTest(name=name):
+                self.assertIn(old, log)
+                self.assertIn(name, [item["name"] for item in play_assertions(log.replace(old, new)) if not item["passed"]])
 
     def test_demo_accounts_for_peer_death_without_requiring_separate_negative_cases(self):
         log = "[TASK] role=1 el=0 instance=1\n"

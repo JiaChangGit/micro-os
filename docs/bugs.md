@@ -67,7 +67,7 @@
 
 - 重現：在自訂 DTB 加入 `/memreserve/ 0x41000000 0x60000;`，覆蓋三個 task 固定 slot。
 - 症狀：修正前 parser 接受 DTB，guest 繼續建立 task 並寫入該區域；預設 QEMU DTB 未出現此衝突。
-- 修正：parser 拒絕與固定 slot `[0x41000000, 0x41060000)` 或核心保守區 `[0x40080000, 0x40200000)` 重疊的 reserve entry。
+- 修正：parser 拒絕與固定 slot `[0x41000000, 0x41060000)`（後來多了 shell 的 slot，上界現在是 `0x41080000`）或核心保守區 `[0x40080000, 0x40200000)` 重疊的 reserve entry。
 - 回歸：host 測試檢查前後相鄰、單 byte 重疊、非重疊和溢位；QEMU 使用衝突 DTB 時非零退出，使用預設和相鄰 reservation 時正常啟動。parser 執行前 boot entry 已清 BSS，此修正無法防止所有早期寫入。
 
 ## 011：死亡事件未取走前重啟，事件 instance 改變

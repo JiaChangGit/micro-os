@@ -16,11 +16,12 @@ void kernel_main(uint64_t fdt)
     console_init(plat.uart_base);
     const char *test = plat.bootargs[0] ? plat.bootargs + 5 : "p7-demo";
     if (plat.bootargs[0] && memcmp(plat.bootargs, "case=", 5)) panic("invalid bootargs");
+    console_mute(!strcmp(test, "play")); /* 給人玩的畫面不夾核心紀錄；panic 照印。 */
     kprintf("[TEST] CASE=%s START\n", test);
     kprintf("[BOOT] el=%u fdt=0x%lx size=%lu\n", (unsigned)(el >> 2), fdt, plat.dtb_size);
-    kprintf("[PLATFORM] ram_base=0x%lx ram_size=0x%lx uart=0x%lx rtc=0x%lx gicd=0x%lx gicr=0x%lx rtc_irq=%u timer_irq=%u\n",
+    kprintf("[PLATFORM] ram_base=0x%lx ram_size=0x%lx uart=0x%lx rtc=0x%lx gicd=0x%lx gicr=0x%lx rtc_irq=%u timer_irq=%u uart_irq=%u\n",
             plat.ram_base, plat.ram_size, plat.uart_base, plat.rtc_base,
-            plat.gicd_base, plat.gicr_base, plat.rtc_irq, plat.timer_irq);
+            plat.gicd_base, plat.gicr_base, plat.rtc_irq, plat.timer_irq, plat.uart_irq);
     if (!plat.rtc_base || !plat.gicd_base || !plat.gicr_base || !plat.rtc_irq || !plat.timer_irq)
         panic("platform devices missing");
     if (!strcmp(test, "p0-boot")) {

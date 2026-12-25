@@ -70,7 +70,7 @@ DTB 匯出規則將 `config/qemu.json` 列為 Make 相依檔，但實際的 dump
 
 | 產物 | 用途 | 檢查方式 |
 |---|---|---|
-| `build/user/root.elf`、`rtc.elf`、`client.elf` | 三個固定角色的 ELF | `aarch64-linux-gnu-readelf -lW build/user/rtc.elf` |
+| `build/user/root.elf`、`rtc.elf`、`client.elf`、`shell.elf` | 固定角色的 ELF | `aarch64-linux-gnu-readelf -lW build/user/rtc.elf` |
 | `build/user_images.h` | 由 ELF 生成的 segment descriptor 與資料 | 以 `less build/user_images.h` 查看；不要手改產物 |
 | `build/kernel.elf` | 帶 symbol 的核心 ELF，可供 GDB 使用 | `aarch64-linux-gnu-readelf -hW -lW build/kernel.elf` |
 | `build/kernel.map` | linker 的 section 與 symbol 配置 | `less build/kernel.map` |
@@ -146,7 +146,7 @@ python3 -m json.tool build/reports/gates/p0-boot.json
 python3 tools/phase.py check P0
 ```
 
-這會執行 P0 所需的 host FDT 測試及 P0 validator；`p0-image` 檢查 Image，`p0-boot` 將 guest 輸出與匯出的 DTB 做個案比對。完整回歸可使用 `make test`，依序執行工具測試、host 測試與 P0–P7 validator。請區分：
+這會執行 P0 所需的 host FDT 測試及 P0 validator；`p0-image` 檢查 Image，`p0-boot` 將 guest 輸出與匯出的 DTB 做個案比對。完整回歸可使用 `make test`，依序執行工具測試、host 測試與 P0–P8 validator。請區分：
 
 1. `make check` 驗工具與文件連結，不證明 guest 的 MMU 或 IRQ。
 2. `make qemu TEST=p0-boot` 的 PASS 是程序、marker 與清理條件通過；報告有 `semantic_validation=false`。

@@ -84,7 +84,7 @@ make qemu TEST=p7-limit
 
 ## 練習
 
-把 `include/uapi.h` 的 `RTC_RESTART_LIMIT` 改成 5，再跑 `make qemu TEST=p7-limit` 和 `make test-p7`。先猜：兩個命令都會通過嗎？
+把 `include/uapi.h` 的 `RESTART_LIMIT` 改成 5，再跑 `make qemu TEST=p7-limit` 和 `make test-p7`。先猜：兩個命令都會通過嗎？
 
 <details>
 <summary>答案</summary>

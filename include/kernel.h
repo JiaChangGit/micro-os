@@ -1,5 +1,6 @@
 #ifndef MICRO_KERNEL_H
 #define MICRO_KERNEL_H
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include "platform.h"
@@ -8,6 +9,9 @@ extern struct platform plat;
 extern uint64_t boot_fdt;
 void kprintf(const char *format, ...) __attribute__((format(printf, 1, 2)));
 void console_init(uint64_t address);
+void console_mute(bool muted);
+void console_write(const char *text, size_t length);
+void console_listen(void);
 _Noreturn void test_exit(unsigned status);
 _Noreturn void panic(const char *message);
 void *memset(void *dst, int value, size_t count);
