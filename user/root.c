@@ -81,6 +81,7 @@ static void draw_edge(unsigned row, const char *label)
 }
 static void draw_board(void)
 {
+    if (shell_note & NOTE_WEB) return;
     draw_edge(1, "micro-os");
     draw_edge(6, shell_note & NOTE_REAL ? "real speed, inside the emulator" : "restarts slowed down for you");
     draw_role(2, "root    ", ROLE_ROOT);
@@ -93,7 +94,7 @@ static void pause_board(uint64_t ms)
 {
     for (uint64_t waited = 0; waited < ms; waited += 50) {
         sleep_ms(50);
-        if (user_syscall(SYS_CLOCK).word[0] / 1000 != shown_second) draw_clock();
+        if (!(shell_note & NOTE_WEB) && user_syscall(SYS_CLOCK).word[0] / 1000 != shown_second) draw_clock();
     }
 }
 static void recover(uint64_t role)
@@ -116,7 +117,8 @@ static void recover(uint64_t role)
 }
 static _Noreturn void supervise(void)
 {
-    log_text("\033[0m\033[2J\033[8r\033[8;1H");
+    shell_note = boot->note;
+    log_text(shell_note & NOTE_WEB ? "\033[0m\033[2J\033[H" : "\033[0m\033[2J\033[8r\033[8;1H");
     draw_board();
     for (;;) {
         uint64_t wait = 1000 - user_syscall(SYS_CLOCK).word[0] % 1000;

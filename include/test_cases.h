@@ -8,5 +8,8 @@ enum test_case {
     CASE_P7_REGRESSION = 70, CASE_P7_DEMO, CASE_P7_LIMIT,
     CASE_PLAY = 80
 };
+/* 兩種互動模式同一套程式；開機時由核心告訴 root 和 shell 是哪一種。 */
+#define NOTE_REAL 16u   /* 重啟不放慢 */
+#define NOTE_WEB 32u    /* 網頁畫狀態，root 不畫看板 */
 enum test_rtc_request { RTC_SLOW = 100, RTC_BUSY, RTC_CRASH };
 #endif

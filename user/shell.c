@@ -261,7 +261,7 @@ void user_main(void)
     log_text("\033[?25h");
     if (boot->instance == 1) {
         log_text("Three programs run up there. Break them and see what happens.\nType a line and press Enter. help lists everything.\n");
-        leave_note(1);
+        leave_note((boot->note & (NOTE_REAL | NOTE_WEB)) | 1);
         show_lesson();
     } else {
         say_number("You are back, in a new shell (gen ", boot->instance, ").\n");

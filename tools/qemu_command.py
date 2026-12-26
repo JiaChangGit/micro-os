@@ -48,6 +48,7 @@ def build_qemu_command(
     gdb_port: int = 1234,
     executable: str | None = None,
     boot_args: str = "",
+    trace_path: str | None = None,
 ) -> list[str]:
     validate_config(config)
     if profile not in ("test", "debug"):
@@ -66,7 +67,11 @@ def build_qemu_command(
         raise ValueError("boot_args must be at most 63 printable ASCII characters")
     if boot_args:
         command += ["-append", boot_args]
-    command += ["-semihosting-config", "enable=on,target=native,userspace=off"]
+    semihosting = "enable=on,target=native,userspace=off"
+    if trace_path:  # 核心的事件走這裡，不混進畫面
+        command += ["-chardev", f"file,id=trace,path={trace_path}"]
+        semihosting += ",chardev=trace"
+    command += ["-semihosting-config", semihosting]
     if profile == "debug":
         if type(gdb_port) is not int or not 1 <= gdb_port <= 65535:
             raise ValueError("gdb_port must be between 1 and 65535")

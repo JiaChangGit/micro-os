@@ -5,7 +5,6 @@
 /* shell 留給 root 的話：只有最新的一份有效。shell 重開後從 BootInfo 拿回來。 */
 #define NOTE_LESSON 7u  /* 目前第幾課，1 起算；0 是剛開機 */
 #define NOTE_PEEK 8u    /* 正要去讀核心的記憶體 */
-#define NOTE_REAL 16u   /* 重啟不放慢 */
 
 #define BOARD_WIDTH 62u
 #define BOARD_RIGHT "62"

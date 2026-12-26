@@ -1,0 +1,102 @@
+{
+ "call": {
+  "file": "kernel/task.c",
+  "line": 371,
+  "text": "if (!exchange_open(&rpc, current, epoch)) { result(current, E_LIMIT); break; }\n++stats.calls;\nif (a[2] == RTC_WAIT_ALARM) ++stats.alarm;\ntask[1].frame->x[1] = rpc.token;\nfor (unsigned n = 0; n < 4; ++n) task[1].frame->x[n + 2] = a[n + 2];\nwake(1, E_OK);\nmove(current, T_REPLY, deadline);"
+ },
+ "reply": {
+  "file": "kernel/task.c",
+  "line": 156,
+  "text": "static bool complete(uint64_t token, int64_t status, const uint64_t *words, unsigned reason)\n{\n    unsigned client;\n    if (!exchange_finish(&rpc, token, epoch, &client)) return false;\n    if (task[client].wait.state != T_REPLY) panic(\"double completion\");\n    for (unsigned n = 0; n < 4; ++n) task[client].frame->x[n + 1] = words ? words[n] : 0;\n    wake(client, status);"
+ },
+ "crash": {
+  "file": "user/rtc.c",
+  "line": 79,
+  "text": "} else if (op == RTC_CRASH && (boot->test_case == CASE_P6_RESTART || boot->test_case == CASE_P6_EVENT ||\n           boot->test_case == CASE_P7_REGRESSION || boot->test_case == CASE_P7_DEMO ||\n           boot->test_case == CASE_P7_LIMIT || boot->test_case == CASE_PLAY)) {\n    (void)*(volatile uint64_t *)UINT64_C(0x1000);"
+ },
+ "peek": {
+  "file": "user/shell.c",
+  "line": 115,
+  "text": "static _Noreturn void die_reading(uint64_t address)\n{\n    (void)*(volatile uint64_t *)address;\n    report(0, __LINE__); /* 讀得到才會走到這裡 */"
+ },
+ "fault": {
+  "file": "kernel/task.c",
+  "line": 531,
+  "text": "} else if (kind == 0 && (frame->spsr & 15) == 0) {\n    if (isolation() && current == ROLE_CLIENT) {\n        stats.fault_ec = (unsigned)(frame->esr >> 26);\n        stats.fault_far = stats.fault_ec == 7 ? 0 : frame->far;\n        move(current, T_DEAD, 0);\n    } else if (restartable(current)) service_fault(current, frame);"
+ },
+ "irq_off": {
+  "file": "kernel/task.c",
+  "line": 249,
+  "text": "static void service_fault(unsigned id, struct trap *frame)\n{\n    struct service *s = &service[id];\n    if (!isolation()) irq_disable(s->irq);\n    s->masked = true;\n    s->ready = false;\n    s->bound = 0;"
+ },
+ "peer_died": {
+  "file": "kernel/task.c",
+  "line": 261,
+  "text": "/* 原 client 必須在 epoch 更新前以原 exchange identity 完成。 */\nif (rpc.active && !complete(rpc.token, E_PEER_DIED, NULL, 2)) panic(\"peer completion\");"
+ },
+ "epoch": {
+  "file": "kernel/task.c",
+  "line": 263,
+  "text": "if (epoch == UINT64_MAX) panic(\"endpoint epoch exhausted\");\n++epoch;"
+ },
+ "told_root": {
+  "file": "user/root.c",
+  "line": 125,
+  "text": "struct syscall_result event = user_call(SYS_WAIT_DEATH, boot->control, wait, 0, 0, 0, 0);\nif (event.status == E_TIMEOUT) { draw_board(); continue; }\nCHECK(event.status == E_OK);\nshell_note = event.word[3];\nif (event.word[0]) recover(event.word[2]);"
+ },
+ "rebuild": {
+  "file": "kernel/task.c",
+  "line": 466,
+  "text": "++task[id].instance;\n++service[id].restarts;\n/* 此時在 root stack；要重建的角色的舊 stack 已不在使用中。 */\nload_role(id, false, a[2]);"
+ },
+ "late": {
+  "file": "kernel/state.c",
+  "line": 27,
+  "text": "bool exchange_finish(struct exchange *x, uint64_t token, uint64_t epoch, unsigned *client)\n{\n    if (!x || !x->active || x->token != token || x->epoch != epoch) return false;\n    if (client) *client = x->client;\n    x->active = false;\n    return true;"
+ },
+ "old": {
+  "file": "user/rtc.c",
+  "line": 55,
+  "text": "if (boot->instance > 1)\n    CHECK(user_call(SYS_REPLY, 1, 0, 0, 0, 0, 0).status == E_STALE);"
+ },
+ "ready": {
+  "file": "kernel/task.c",
+  "line": 434,
+  "text": "own->bound = task[current].instance;\nown->ready = true;\nirq_enable(own->irq); own->masked = false;"
+ },
+ "denied": {
+  "file": "kernel/task.c",
+  "line": 290,
+  "text": "if (!(available & right)) {\n    ++stats.denied;\n    return E_RIGHTS;"
+ },
+ "wait_irq": {
+  "file": "user/rtc.c",
+  "line": 22,
+  "text": "rtc_write(0x04, rtc_read(0) + (uint32_t)seconds);\nrtc_write(0x10, boot->test_case == CASE_P5_TIMEOUT ? 0 : 1);\ndevice_barrier();\nif (boot->test_case == CASE_P5_EARLY) sleep_ms(1500);\nuint64_t timeout = boot->test_case == CASE_P5_TIMEOUT ? 100 : (seconds + 2) * 1000;\nstruct syscall_result event = user_call(SYS_WAIT, boot->irq, timeout, 0, 0, 0, 0);"
+ },
+ "timeout": {
+  "file": "kernel/task.c",
+  "line": 177,
+  "text": "case T_REPLY:\n    if (!complete(rpc.token, E_TIMEOUT, NULL, 1)) panic(\"timeout exchange missing\");\n    break;"
+ },
+ "irq": {
+  "file": "kernel/task.c",
+  "line": 517,
+  "text": "irq_disable(id); service[role].masked = true;\nif (role == ROLE_RTC) ++stats.irq; else ++stats.keyboard;\nirq_eoi(id);\nif (service[role].ready && service[role].bound == owner->instance && owner->wait.state != T_DEAD) {\n    owner->pending |= IRQ_BIT;\n    if (owner->wait.state == T_NTFN) {\n        owner->frame->x[1] = owner->pending; owner->pending = 0;\n        wake(role, E_OK);"
+ },
+ "irq_on": {
+  "file": "kernel/task.c",
+  "line": 416,
+  "text": "else if (mmio_read(own->masked_status) & own->bit) {\n    stats.ack_rejected += current == ROLE_RTC;\n    result(current, E_BUSY);\n} else {\n    task[current].pending = 0;\n    irq_enable(own->irq); own->masked = false;"
+ },
+ "limit": {
+  "file": "kernel/task.c",
+  "line": 457,
+  "text": "else if (service[a[1]].restarts == RESTART_LIMIT || task[a[1]].instance == UINT64_MAX) {\n    result(current, E_LIMIT);"
+ },
+ "nobody": {
+  "file": "kernel/task.c",
+  "line": 364,
+  "text": "else if (task[1].wait.state == T_DEAD) {\n    result(current, E_PEER_DIED);"
+ }
+}

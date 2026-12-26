@@ -8,9 +8,9 @@ This README explains the idea for newcomers in Traditional Chinese; the [key-poi
 
 這是一個自己寫的小型作業系統核心，用來學一件事：**一個服務當掉時，系統怎麼不跟著倒，還能把它重新開起來**。它在 QEMU（用軟體模擬一台電腦的工具）裡執行，不需要 ARM 的開發板。
 
-![micro-os 的畫面：打 crash rtc，時鐘服務死掉又回來；再打 peek kernel，連打字的 shell 自己都死掉又回來，系統沒有停](docs/play.gif)
+![系統圖上，打 crash rtc 以後時鐘服務讀了壞位址被擋下、死掉，核心關中斷、告訴還在等的 shell，root 再把它重開](docs/web.gif)
 
-上面三行是三個程式的狀態，下面可以打字。畫面裡先弄壞時鐘服務，再讓打字的程式去偷看核心的記憶體；兩個都死了，也都回來了。這是真的執行時錄下來的，重啟的過程放慢給人看，實際只要幾毫秒（在模擬器裡量的）。
+**[在瀏覽器裡看四個案例](https://jiachanggit.github.io/micro-os/)**，不用安裝，手機也可以。每一步都是真的執行時由核心記下來的，動畫放慢了幾百倍，實際只花幾毫秒（在模擬器裡量的）。碰到不懂的詞可以點開，看沒有它會怎樣、有它又是怎樣。
 
 想直接看設計決定和驗證範圍，讀[重點報告](docs/key-points.md)。
 
@@ -52,7 +52,9 @@ python3 tools/bootstrap.py
 make play
 ```
 
-畫面會帶你做四個小任務：弄壞時鐘服務、偷看不屬於你的記憶體、等不及先走、一直弄壞到系統不再重啟它。每一個都是照著打一行字。`help` 列出所有命令，`quit` 或 Ctrl-C 離開。
+瀏覽器會打開同一個網頁，這次接著真的 micro-os：下面可以打字，圖上演的就是你剛才打的那一次。有四件事可以試：弄壞時鐘服務、偷看不屬於你的記憶體、等不及先走、一直弄壞到系統不再重啟它。`help` 列出所有命令，玩完在終端機按 Ctrl-C。網頁只有你這台電腦連得到。
+
+沒有瀏覽器，就用 `make play-terminal` 在終端機裡玩。
 
 想看核心自己記下的紀錄，執行另一個展示，約一秒：
 
@@ -91,7 +93,7 @@ make demo
 | 例外（exception） | 程式做了不允許的事，或請核心幫忙時，處理器切進核心的動作 |
 | RTC | 計算時間的時鐘晶片 |
 
-更完整的列表在[術語與縮寫](docs/tutorial/terms.md)。
+其中十二個詞在[網頁](https://jiachanggit.github.io/micro-os/)上有動畫，演沒有它和有它的差別。更完整的列表在[術語與縮寫](docs/tutorial/terms.md)。
 
 ## 接著讀什麼
 
@@ -144,6 +146,7 @@ Harness PASS 只驗程序退出、marker、panic 與清理條件；Phase validat
 | `arch/aarch64/` | entry、vectors、頁表、GICv3 與 physical timer |
 | `kernel/task.c`、`kernel/state.c` | task、權限、等待、RPC、notification 與重啟 |
 | `user/`、`include/uapi.h` | root／RTC／client／shell 與共用 syscall ABI |
+| `web/`、`tools/play.py` | 網頁、四個案例的紀錄，以及 `make play` 的本機伺服器 |
 | [專案契約](docs/project-contract.md) | 範圍、角色、等待語意與不變量 |
 | [實作契約](docs/implementation.md) | 位址配置、ABI、排程、IRQ 與復原規則 |
 | [Phase 與驗收](docs/phases.md) | Gate 與目前測試涵蓋範圍 |
@@ -156,4 +159,4 @@ Harness PASS 只驗程序退出、marker、panic 與清理條件；Phase validat
 
 ## 授權
 
-[MIT](LICENSE)。
+[MIT](LICENSE)。`web/vendor/` 裡的 [xterm.js](https://github.com/xtermjs/xterm.js) 是別人的作品，也是 MIT，授權全文放在它旁邊。

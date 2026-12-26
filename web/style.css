@@ -1,0 +1,138 @@
+/* 看起來像一份機器的說明書：白底、細線、只有三種會說話的顏色。
+   藍是正在走的紙條，紅是出事或被擋，綠是好了。 */
+:root {
+  color-scheme: light;
+  --ink: #1b2227; --soft: #4d5860; --line: #c3cad0; --zone: #eceff1; --paper: #fff;
+  --ask: #0b57a4; --bad: #b3261e; --good: #1c7040;
+  --ask-pale: #e3eefa; --bad-pale: #fbe6e4; --good-pale: #e2f2e8;
+  --text: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "SF Mono", "DejaVu Sans Mono", monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 1360px; padding: 0 28px 64px; background: var(--paper); color: var(--ink); font: 17px/1.75 var(--text); }
+h1 { font-size: 30px; line-height: 1.3; margin: 30px 0 8px; }
+h2 { font-size: 21px; margin: 44px 0 4px; }
+header p { max-width: 46em; margin: 0 0 8px; }
+a { color: var(--ask); }
+code, kbd, pre { font-family: var(--mono); font-size: 0.9em; }
+button { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--ink); border-radius: 3px; padding: 5px 14px; cursor: pointer; }
+button:hover { background: var(--zone); }
+button:disabled { color: #8b959c; border-color: var(--line); cursor: default; background: var(--paper); }
+button.main { background: var(--ink); color: #fff; }
+button.main:hover { background: #38444c; }
+:focus-visible { outline: 3px solid var(--ask); outline-offset: 2px; }
+
+#cases { display: flex; margin: 22px 0 0; border-bottom: 2px solid var(--ink); }
+#cases button { flex: 1; text-align: left; border: 0; border-radius: 0; padding: 9px 14px 10px; line-height: 1.45; }
+#cases button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+#cases code { display: block; color: var(--soft); }
+#cases button[aria-pressed="true"] code { color: #cfd8de; }
+
+#lab { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(330px, 1fr); gap: 14px 30px; margin-top: 18px; align-items: start; }
+#figure { margin: 0; }
+#diagram svg { display: block; width: 100%; height: auto; max-height: 68vh; }
+#diagram svg svg { max-height: none; }
+#panel { min-height: 420px; }
+#command { margin: 0; font-family: var(--mono); font-size: 16px; min-height: 1.7em; }
+#command::before { content: "> "; color: var(--soft); }
+#where { margin: 2px 0 6px; color: var(--soft); font-size: 15px; font-variant-numeric: tabular-nums; min-height: 1.7em; }
+#say { font-size: 20px; line-height: 1.7; min-height: 8.6em; }
+#say p { margin: 0 0 10px; }
+#say .verdict { font-size: 16px; color: var(--soft); }
+#extra { display: flex; flex-wrap: wrap; gap: 8px; min-height: 42px; margin-bottom: 14px; }
+#extra p { width: 100%; margin: 0; font-size: 15px; color: var(--soft); }
+#extra pre { width: 100%; margin: 0; padding: 10px 12px; background: var(--zone); white-space: pre-wrap; line-height: 1.5; }
+#extra .choice { width: 100%; text-align: left; }
+#controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-top: 1px solid var(--line); padding-top: 12px; }
+#controls .main { min-width: 6em; }
+#seek { flex: 1 1 100%; accent-color: var(--ink); margin: 4px 0 0; }
+#code { margin: 12px 0 0; padding: 10px 12px; background: var(--zone); overflow-x: auto; line-height: 1.5; font-size: 14px; }
+
+.word { font: inherit; border: 0; border-bottom: 2px dotted var(--ask); border-radius: 0; padding: 0; color: var(--ask); background: none; line-height: 1.3; }
+.keep { white-space: nowrap; }
+.word:hover { background: var(--ask-pale); }
+
+/* 系統圖和名詞的小舞台 */
+#diagram .fill-N7 { fill: transparent; }
+svg text { font-family: var(--text) !important; }
+svg .label, svg .text-bold tspan:first-child, svg .core .text-bold, svg .part .text-bold { font-weight: 700; }
+svg .label { text-anchor: middle; }
+svg .box rect { transition: fill .25s, stroke .25s; }
+#pair svg .box rect { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
+svg .note { text-anchor: middle; fill: var(--soft); }
+svg [data-tone="ask"] rect { stroke: var(--ask) !important; fill: var(--ask-pale) !important; }
+svg [data-tone="bad"] rect { stroke: var(--bad) !important; fill: var(--bad-pale) !important; }
+svg [data-tone="good"] rect { stroke: var(--good) !important; fill: var(--good-pale) !important; }
+svg [data-tone="off"] rect { stroke-dasharray: 7 5; }
+svg .note[data-tone="ask"] { fill: var(--ask); }
+svg .note[data-tone="bad"] { fill: var(--bad); font-weight: 700; }
+svg .note[data-tone="good"] { fill: var(--good); }
+svg .pill rect { fill: var(--ask) !important; stroke: none !important; }
+svg .pill[data-tone="bad"] rect { fill: var(--bad) !important; }
+svg .pill[data-tone="good"] rect { fill: var(--good) !important; }
+svg .pill text { fill: #fff; text-anchor: middle; font-weight: 700; }
+svg .path { fill: none; stroke: var(--ask); stroke-width: 3; stroke-dasharray: 3 7; stroke-linecap: round; }
+svg .path[data-tone="bad"] { stroke: var(--bad); }
+svg .path[data-tone="good"] { stroke: var(--good); }
+svg .cross { stroke: var(--bad); stroke-width: 5; stroke-linecap: round; }
+
+#terminal { grid-column: 1 / -1; }
+/* 自己打字時，圖和打字的地方要同時看得到 */
+.live header p { display: none; }
+.live h1 { font-size: 22px; margin: 14px 0 0; }
+.live #cases { margin-top: 8px; }
+.live #lab { grid-template-columns: minmax(0, 1.25fr) minmax(330px, 1fr); margin-top: 12px; }
+.live #diagram svg { max-height: 46vh; }
+.live #panel { min-height: 0; }
+#terminal p { margin: 6px 0; }
+#screen { background: #14181b; padding: 10px; border-radius: 3px; }
+
+#animated { list-style: none; margin: 10px 0 0; padding: 0; columns: 3; column-gap: 34px; }
+#animated li { break-inside: avoid; border-bottom: 1px solid var(--line); }
+#animated button { width: 100%; text-align: left; border: 0; padding: 8px 4px; }
+#animated small, #term-name small { font-weight: 400; font-size: 14px; color: var(--soft); margin-left: 10px; }
+#others { columns: 2; column-gap: 34px; margin-top: 10px; }
+#others section { break-inside: avoid; margin-bottom: 18px; }
+#others h3 { font-size: 16px; margin: 0; color: var(--soft); font-weight: 400; }
+#others details { border-bottom: 1px solid var(--line); }
+#others summary { padding: 6px 4px; cursor: pointer; }
+#others summary:hover { background: var(--zone); }
+.meaning { margin: 0; padding: 0 4px 10px 22px; font-size: 16px; }
+.meaning div { margin-bottom: 4px; }
+.meaning dt { display: inline; color: var(--soft); }
+.meaning dt::after { content: "："; }
+.meaning dd { display: inline; margin: 0; }
+footer { border-top: 2px solid var(--ink); margin-top: 48px; font-size: 16px; }
+footer h2 { margin-top: 18px; }
+footer p { max-width: 48em; margin: 0 0 8px; }
+
+dialog { width: min(1040px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border: 2px solid var(--ink); border-radius: 4px; padding: 18px 26px 24px; color: inherit; }
+dialog::backdrop { background: rgb(20 24 27 / .55); }
+dialog form { float: right; }
+dialog h2 { margin: 0 0 6px; }
+dialog p { margin: 0 0 6px; }
+#pair { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; margin-top: 14px; }
+#pair h3 { margin: 0 0 6px; font-size: 18px; border-bottom: 3px solid var(--bad); }
+#pair section + section h3 { border-color: var(--good); }
+#pair small { font-weight: 400; font-size: 14px; color: var(--soft); margin-left: 10px; }
+#pair svg { width: 100%; display: block; overflow: visible; }
+#pair p { min-height: 3.4em; margin: 8px 0; }
+#hint { inset: auto; margin: 0; max-width: min(400px, calc(100vw - 24px)); border: 2px solid var(--ink); border-radius: 3px; padding: 12px 16px; color: inherit; }
+#hint h3 { margin: 0 0 4px; font-size: 17px; }
+#hint .meaning { padding: 0; }
+
+@media (max-width: 860px) {
+  body { padding: 0 14px 40px; }
+  h1 { font-size: 25px; margin-top: 18px; }
+  #cases { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); }
+  #cases button { padding: 8px 10px; }
+  #lab { display: block; }
+  #diagram svg { max-height: none; }
+  #panel { min-height: 0; margin-top: 12px; }
+  #say { font-size: 18px; min-height: 7em; }
+  .asking #say { min-height: 0; }
+  #controls { position: sticky; bottom: 0; background: var(--paper); padding-bottom: 10px; }
+  #animated, #others { columns: 1; }
+  #pair { grid-template-columns: 1fr; gap: 18px; }
+  dialog { padding: 14px 16px 18px; }
+}

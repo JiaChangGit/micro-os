@@ -95,4 +95,4 @@ Root 只有在 DEAD 且死亡事件已取走時能 RESTART；事件尚未取走�
 
 P6 驗一般 fault、裝置 pending 時 fault 與主動 EXIT；P7 驗 100 次一般 fault／restart，並檢查每次 instance／epoch、固定舊 token 1 遭拒、mask 與頁表頁數。固定 token 1 不是故障當下的 token，不能據此聲稱已重播每筆故障請求的 token。`resource_delta` 是 `vm_table_pages()` 相對開機基線的差值；固定 user slot／stack 重用由配置與載入路徑保證，不是總記憶體耗用量測。`p7-limit` 用完 128 次上限，再驗最後一次死亡的清理、拒絕後不重建，以及 client 的 CALL 立刻得到 `E_PEER_DIED`；這個回答和「即將重建」時相同，client 分不出來。未遍歷所有 fault 指令位置或 64-bit wrap。
 
-shell 死亡走同一段 `service_fault()`：遮蔽鍵盤中斷、解除 binding、進 DEAD、通知 root；endpoint 的 epoch 不變。死亡中的 shell 不會有進行中的 RPC，因為等待回覆的 task 不在執行。死亡期間打的字留在 PL011 或模擬器的輸入端，新的 shell 就緒後才讀。互動模式中，SYS_LOG 每次最多 256 bytes 且不會被插隊；看板每一行都在一次呼叫裡存游標、畫、還原，所以不會打斷命令列。
+shell 死亡走同一段 `service_fault()`：遮蔽鍵盤中斷、解除 binding、進 DEAD、通知 root；endpoint 的 epoch 不變。死亡中的 shell 不會有進行中的 RPC，因為等待回覆的 task 不在執行。死亡期間打的字留在 PL011 或模擬器的輸入端，新的 shell 就緒後才讀。互動模式中，SYS_LOG 每次最多 256 bytes 且不會被插隊；看板每一行都在一次呼叫裡存游標、畫、還原，所以不會打斷命令列。`play-web` 時 root 不畫看板，改由 `trace()` 送事件：格式和成本見 [tooling.md](tooling.md)。

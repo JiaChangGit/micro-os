@@ -1,0 +1,22 @@
+# 系統圖的內容。形狀的名字（shell、rtc、door…）是網頁程式找它們用的。
+# computer.d2 和 phone.d2 只決定大小和排法。改完執行 make web-diagram。
+# 方塊下半部留白：網頁把當下的狀態寫在那裡。固定的連線不畫，訊息在走時才畫那一條。
+programs: "一般程式：權限低（EL0）" {
+  class: zone
+  shell: "shell\n你打字的地方" { class: box }
+  rtc: "rtc\n時鐘服務" { class: box }
+  root: "root\n負責重開別人" { class: box }
+}
+kernel: "核心：權限高（EL1）" {
+  class: zone
+  door: "訊息" { class: core }
+  memory: "記憶體規則" { class: core }
+  irq: "中斷" { class: core }
+  watch: "生死紀錄" { class: core }
+}
+hardware: "硬體" {
+  class: zone
+  keyboard: "鍵盤" { class: part }
+  ram: "記憶體" { class: part }
+  clock: "時鐘晶片" { class: part }
+}

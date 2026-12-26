@@ -3,6 +3,8 @@
 #include "uapi.h"
 #include "vm.h"
 #include "irq.h"
+#include "trace.h"
+#include "test_cases.h"
 #include "user_images.h"
 
 #define KSTACK_SIZE 8192u
@@ -158,6 +160,7 @@ static bool complete(uint64_t token, int64_t status, const uint64_t *words, unsi
     if (task[client].wait.state != T_REPLY) panic("double completion");
     for (unsigned n = 0; n < 4; ++n) task[client].frame->x[n + 1] = words ? words[n] : 0;
     wake(client, status);
+    trace("%s token=%lu to=%u", reason == 0 ? "reply" : reason == 1 ? "timeout" : "peer_died", token, client);
     ++stats.completed;
     if (reason == 0) ++stats.replies;
     else if (reason == 1) ++stats.timeout;
@@ -206,6 +209,7 @@ static struct trap *schedule(bool rotate)
             if (task[n].wait.state == T_READY &&
                 (chosen == IDLE || task[n].priority < task[chosen].priority)) chosen = n;
     }
+    if (chosen != previous) trace("run role=%u", chosen);
     current = chosen;
     move(chosen, T_RUNNING, 0);
     invariant();
@@ -232,6 +236,7 @@ static bool take_event(struct trap *f)
     f->x[3] = died ? role : 0;
     f->x[4] = note;
     f->x[5] = !died;
+    if (died) trace("told_root role=%u instance=%lu", role, task[role].instance);
     if (died) death_pending &= ~(1u << role);
     else note_pending = false;
     return true;
@@ -250,18 +255,21 @@ static void service_fault(unsigned id, struct trap *frame)
     s->bound = 0;
     s->died_at = timer_now();
     s->fault = (frame->esr >> 26) == 21 ? 0 : frame->far; /* 自己 EXIT 時沒有出錯的位址 */
+    trace("irq_off role=%u why=death", id);
     if (id == ROLE_RTC) {
         ++stats.masked;
         /* 原 client 必須在 epoch 更新前以原 exchange identity 完成。 */
         if (rpc.active && !complete(rpc.token, E_PEER_DIED, NULL, 2)) panic("peer completion");
         if (epoch == UINT64_MAX) panic("endpoint epoch exhausted");
         ++epoch;
+        trace("epoch now=%lu", epoch);
     } else if (rpc.active && rpc.client == id) panic("running client owns an exchange");
     task[id].pending = 0;
     move(id, T_DEAD, 0);
     death_pending |= 1u << id;
     kprintf("[DEATH] role=%u instance=%lu epoch=%lu esr=0x%lx far=0x%lx masked=1 device_pending=%u\n",
             id, task[id].instance, epoch, frame->esr, frame->far, (mmio_read(s->raw_status) & s->bit) != 0);
+    trace("dead role=%u instance=%lu", id, task[id].instance);
     tell_root();
 }
 
@@ -279,7 +287,11 @@ static int capability(uint64_t handle, enum object_type type, unsigned right)
     else if (handle == 3 && current == ROLE_SHELL) { actual = OBJ_CONTROL; available = R_NOTE; } /* 只能留話 */
     else { ++stats.denied; return E_BAD_HANDLE; }
     if (actual != type) { ++stats.denied; return E_BAD_HANDLE; }
-    if (!(available & right)) { ++stats.denied; return E_RIGHTS; }
+    if (!(available & right)) {
+        ++stats.denied;
+        trace("denied role=%u object=%u right=%u", current, type, right);
+        return E_RIGHTS;
+    }
     return E_OK;
 }
 
@@ -349,7 +361,10 @@ static void syscall(struct trap *f)
         deadline = deadline_ms(a[1]);
         if (error) result(current, error);
         else if (!deadline) result(current, E_INVAL);
-        else if (task[1].wait.state == T_DEAD) result(current, E_PEER_DIED);
+        else if (task[1].wait.state == T_DEAD) {
+            trace("nobody by=%u op=%lu", current, a[2]);
+            result(current, E_PEER_DIED);
+        }
         else if (!rtc->ready) result(current, E_NOT_READY);
         else if (task[1].wait.state != T_RECV || rpc.active) { ++stats.busy; result(current, E_BUSY); }
         else {
@@ -358,6 +373,7 @@ static void syscall(struct trap *f)
             if (a[2] == RTC_WAIT_ALARM) ++stats.alarm;
             task[1].frame->x[1] = rpc.token;
             for (unsigned n = 0; n < 4; ++n) task[1].frame->x[n + 2] = a[n + 2];
+            trace("call by=%u token=%lu epoch=%lu op=%lu arg=%lu wait_ms=%lu", current, rpc.token, epoch, a[2], a[3], a[1]);
             wake(1, E_OK);
             move(current, T_REPLY, deadline);
         }
@@ -368,13 +384,14 @@ static void syscall(struct trap *f)
         if (error) result(current, error);
         else if (!deadline) result(current, E_INVAL);
         else if (!rtc->ready) result(current, E_NOT_READY);
-        else move(current, T_RECV, deadline);
+        else { trace("listen role=%u", current); move(current, T_RECV, deadline); }
         break;
     case SYS_REPLY:
         if (current != ROLE_RTC) { ++stats.denied; result(current, E_RIGHTS); }
         else if (!complete(a[0], E_OK, a + 1, 0)) {
             ++stats.stale;
             if (task[1].instance > 1) ++stats.old_token;
+            trace("late token=%lu role=%u instance=%lu", a[0], current, task[current].instance);
             result(current, E_STALE);
         }
         break;
@@ -387,7 +404,10 @@ static void syscall(struct trap *f)
         else if (task[current].pending) {
             stats.early += current == ROLE_RTC;
             f->x[1] = task[current].pending; task[current].pending = 0;
-        } else move(current, T_NTFN, deadline);
+        } else {
+            if (current == ROLE_RTC) trace("wait_irq role=%u", current);
+            move(current, T_NTFN, deadline);
+        }
         break;
     case SYS_IRQ_ACK:
         error = capability(a[0], OBJ_IRQ, R_ACK);
@@ -399,6 +419,7 @@ static void syscall(struct trap *f)
         } else {
             task[current].pending = 0;
             irq_enable(own->irq); own->masked = false;
+            trace("irq_on role=%u why=ack", current);
             stats.ack += current == ROLE_RTC;
         }
         break;
@@ -414,6 +435,7 @@ static void syscall(struct trap *f)
             own->ready = true;
             irq_enable(own->irq); own->masked = false;
             if (own->died_at) own->recover_us = (timer_now() - own->died_at) * 1000000 / frequency;
+            trace("ready role=%u instance=%lu took_us=%lu", current, own->bound, own->recover_us);
         }
         break;
     case SYS_WAIT_DEATH:
@@ -435,6 +457,7 @@ static void syscall(struct trap *f)
         else if (service[a[1]].restarts == RESTART_LIMIT || task[a[1]].instance == UINT64_MAX) {
             kprintf("[RESTART_LIMIT] count=%u instance=%lu epoch=%lu\n",
                     service[a[1]].restarts, task[a[1]].instance, epoch);
+            trace("limit role=%lu restarts=%u", a[1], service[a[1]].restarts);
             result(current, E_LIMIT);
         }
         else {
@@ -445,6 +468,7 @@ static void syscall(struct trap *f)
             /* 此時在 root stack；要重建的角色的舊 stack 已不在使用中。 */
             load_role(id, false, a[2]);
             f->x[1] = task[id].instance;
+            trace("rebuild role=%u instance=%lu", id, task[id].instance);
             kprintf("[REBUILD] instance=%lu epoch=%lu tables=%u role=%u\n",
                     task[id].instance, epoch, vm_table_pages(), id);
         }
@@ -491,6 +515,7 @@ struct trap *task_exception(struct trap *frame, unsigned kind)
             unsigned role = id == plat.rtc_irq ? ROLE_RTC : ROLE_SHELL;
             struct task *owner = &task[role];
             irq_disable(id); service[role].masked = true;
+            trace("irq role=%u", role);
             if (role == ROLE_RTC) ++stats.irq; else ++stats.keyboard;
             irq_eoi(id);
             if (service[role].ready && service[role].bound == owner->instance && owner->wait.state != T_DEAD) {
@@ -504,6 +529,7 @@ struct trap *task_exception(struct trap *frame, unsigned kind)
     } else if (kind == 0 && (frame->spsr & 15) == 0 && (frame->esr >> 26) == 21) {
         syscall(frame);
     } else if (kind == 0 && (frame->spsr & 15) == 0) {
+        trace("fault role=%u instance=%lu esr=0x%lx far=0x%lx elr=0x%lx", current, t->instance, frame->esr, frame->far, frame->elr);
         kprintf("[FAULT] role=%u instance=%lu esr=0x%lx far=0x%lx elr=0x%lx\n",
                 current, t->instance, frame->esr, frame->far, frame->elr);
         if (isolation() && current == ROLE_CLIENT) {
@@ -534,6 +560,7 @@ void tasks_start(const char *name)
         {"p7-regression", CASE_P7_REGRESSION}, {"p7-demo", CASE_P7_DEMO},
         {"p7-limit", CASE_P7_LIMIT},
         {"play", CASE_PLAY}, {"p8-play", CASE_PLAY}, /* 同一套程式；p8-play 另外印核心紀錄 */
+        {"play-web", CASE_PLAY}, /* 另外送出事件，給網頁畫 */
     };
     for (size_t n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n)
         if (!strcmp(name, cases[n].name)) test_id = cases[n].id;
@@ -554,12 +581,14 @@ void tasks_start(const char *name)
                                            .irq = plat.uart_irq, .bit = 1u << 4, .masked = true};
     bool play = test_id == CASE_PLAY;
     if (play && !plat.uart_irq) panic("UART IRQ missing");
+    bool web = !strcmp(name, "play-web");
+    if (web) trace_open(frequency);
     for (unsigned n = 0; n < ROLE_COUNT; ++n) {
         task[n].instance = 1;
         task[n].priority = n;
         /* client 與 shell 只載入一個：測試情境由 client 發問，互動時由 shell。 */
         if (n == (play ? ROLE_CLIENT : ROLE_SHELL)) move(n, T_DEAD, 0);
-        else load_role(n, true, 0);
+        else load_role(n, true, web ? NOTE_REAL | NOTE_WEB : 0);
     }
     task[IDLE].frame = (struct trap *)(void *)(stacks[IDLE] + KSTACK_SIZE - sizeof(struct trap));
     task[IDLE].frame->elr = (uintptr_t)idle_loop;

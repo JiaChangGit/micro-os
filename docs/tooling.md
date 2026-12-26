@@ -8,14 +8,17 @@
 |---|---|
 | `make all` | 建置 user ELF、打包 segments、核心 ELF／Image 與平台 DTB |
 | `make rebuild` | 強制重建全部產物，保留既有 reports |
-| `make test` | 依序執行工具、host 與 P0–P8 validator，最後檢查 P8 前置鏈 |
+| `make test` | 依序執行工具、host 與 P0–P8 validator，重跑網頁的四個案例核對事件順序，最後檢查 P8 前置鏈 |
 | `make test-p0` 至 `make test-p8` | 執行個別 Phase 的 validator；不自動替其他 Phase 更新收據 |
 | `make demo` | 執行 p7-demo 並顯示 guest 原始輸出；產生 transport report |
 | `make check` | 靜態檢查與工具自測；不要求 target 工具，不產生 guest Gate |
 | `make toolcheck` | host 工具與資源檢查 |
 | `make toolcheck-target` | 加上 AArch64 工具鏈與 QEMU 能力檢查 |
 | `make context PHASE=P0` | 當期契約摘要、freeze 項、Gate 狀態、相關檔案與指令 |
-| `make play` | 互動模式；需要至少 76x24 的終端機，離開時還原終端機設定 |
+| `make play` | 互動模式；在 127.0.0.1 開一個網頁，打字送進 guest，事件送回來畫成動畫 |
+| `make play-terminal` | 同一個 guest，直接在終端機裡玩；需要至少 76x24，離開時還原終端機設定 |
+| `make web-data` | 重錄四個案例，並從原始碼抄出網頁顯示的那幾行 |
+| `make web-diagram` | 用 [D2](https://d2lang.com) 重畫系統圖；`D2=` 可指定執行檔 |
 | `make phase-status` | 由收據衍生 P0–P8 狀態 |
 | `make phase-check PHASE=P0` | 檢查當期及前置 Gate 收據；不足時非零退出 |
 | `make qemu TEST=p6-pending IMAGE=build/kernel.img` | 建置後傳入相同 case bootargs，執行一個 test profile 個案並保存 transport report |
@@ -119,7 +122,32 @@ python3 tools/install_skill.py --target "$SKILLS_DIR" --check
 
 這些文件說明底層契約；實際工具版本、命令與結果由本機報告保存。
 
-## 重錄 README 的動畫
+## 網頁和核心的事件
+
+`web/` 是沒有建置步驟的靜態網頁，推到 `main` 後由 [pages.yml](../.github/workflows/pages.yml) 發佈。
+
+`case=play-web` 和 `case=play` 是同一套程式，差別是核心多送事件、root 不畫看板。事件由 `include/trace.h` 的 `trace()` 送出，走 semihosting 的另一條通道，不混進 UART；其他 case 不開這條通道。一件事一行：
+
+```text
+t=14399 fault role=1 instance=1 esr=0x92000006 far=0x1000 elr=0x400490
+```
+
+`t` 是 guest 計時器的微秒，之後是事件名稱和欄位，`role` 的編號見 `include/uapi.h`。送一行要離開 guest 一次，所以量到的時間包含這個成本，只適合比先後和數量級。
+
+| 檔案 | 內容 |
+|---|---|
+| `tools/session.py` | 開一次 `play-web`，拆開畫面和事件；錄製和 `make play` 共用 |
+| `tools/record_cases.py` | 錄四個案例成 `web/data/cases.json`，抄程式碼成 `web/data/code.json` |
+| `web/js/explain.js` | 事件變成步驟；錄好的和現場打的走同一份 |
+| `web/js/stage.js` | 在圖上移動紙條；動畫用瀏覽器內建的 Web Animations |
+| `web/js/terms.js` | 十二個詞的對照動畫，和其他詞的說明 |
+| `web/vendor/xterm-6.0.0/` | [xterm.js](https://github.com/xtermjs/xterm.js) 6.0.0（MIT），只有 `make play` 載入 |
+
+改了網頁引用的那幾行 C，`make check` 會因為 `code.json` 過期而失敗，執行 `make web-data` 重錄。`make play` 的伺服器只聽 127.0.0.1，檢查 Host，網址上的隨機通行碼不對就不收字。
+
+## 重錄終端機的動畫
+
+![在終端機裡玩：打 crash rtc，時鐘服務死掉又回來；再打 peek kernel，shell 自己死掉又回來](play.gif)
 
 `python3 tools/record_play.py` 照固定的打字順序真的執行一次，存成 `build/play.cast`（asciicast v2）。再用 [agg](https://github.com/asciinema/agg) 轉成 GIF：
 
@@ -127,4 +155,4 @@ python3 tools/install_skill.py --target "$SKILLS_DIR" --check
 agg --font-family "DejaVu Sans Mono" --font-size 16 --theme github-dark --fps-cap 12 build/play.cast docs/play.gif
 ```
 
-agg 不是建置或測試的相依套件；互動模式的畫面改過才需要重錄。
+agg 不是建置或測試的相依套件；終端機模式的畫面改過才需要重錄。

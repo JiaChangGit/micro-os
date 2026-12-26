@@ -42,12 +42,12 @@
 
 ## 互動模式
 
-`make play` 開機後，上面是 root 畫的狀態看板，下面是 shell 的命令列與四個小任務。畫面用英文。
+互動模式有兩種看法，跑的是同一套 guest 程式。`make play` 用 `case=play-web`：root 不畫看板，核心把事件經 semihosting 送給本機網頁，由網頁畫系統圖和白話說明，shell 的命令列放在下面。`make play-terminal` 用 `case=play`：上面是 root 畫的狀態看板，下面是命令列。guest 印出的字都是英文。
 
 - 鍵盤：PL011 的接收中斷綁給 shell，走和 RTC 相同的 mask → EOI → notification → ACK。核心只負責打開接收，不讀字元。shell 先把字讀完才 ACK；ACK 時裝置還有字，核心回 `E_BUSY`，所以不會漏字。
 - shell 的 control handle 只有留話的權利（`NOTE`），不能重啟別人；用它呼叫 RESTART 回 `E_RIGHTS`。
 - `NOTE` 是一個 64-bit 值，只留最後一次，不排隊。root 收到後保存，重啟 shell 時放回 BootInfo。shell 重啟後除了這個值什麼都不記得。
-- 看板的 ALIVE／DEAD、世代、次數與出錯位址由 `STATUS` 向核心查詢。預設在死亡與重啟之間由 root 停約 2.8 秒，並標示 `restarts slowed down for you`；`speed real` 不停，顯示從死亡到就緒的時間。這個時間是 QEMU 裡的，不代表真實硬體。
+- 看板的 ALIVE／DEAD、世代、次數與出錯位址由 `STATUS` 向核心查詢。預設在死亡與重啟之間由 root 停約 2.8 秒，並標示 `restarts slowed down for you`；`speed real` 不停，顯示從死亡到就緒的時間。`play-web` 一開始就不停，由網頁把動畫放慢。這個時間是 QEMU 裡的，不代表真實硬體。
 - `case=play` 不印核心紀錄（panic 除外）；`case=p8-play` 是同一套程式加上核心紀錄，給驗收使用。
 
 ## 啟動與重啟

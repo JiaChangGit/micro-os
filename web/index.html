@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="把一個小型作業系統裡的服務弄當，一步一步看核心怎麼收拾、誰把它重開。每一步都是真的執行時錄下來的。">
+<title>micro-os：服務當掉，系統怎麼不跟著倒</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header>
+  <h1>服務當掉，系統怎麼不跟著倒</h1>
+  <p>伺服器上的一個服務半夜當掉，機器沒有停，幾秒後服務自己回來，值班的工程師早上看紀錄才知道。這一頁讓你看作業系統裡面是怎麼做到的。你有四件壞事可以做，每做一件，圖上會照真的發生的順序走一遍。</p>
+  <p>看完以後，再碰到逾時、中斷、權限不足、Segmentation fault 這些字，你會知道它們在擋什麼。</p>
+</header>
+
+<nav id="cases" aria-label="四個案例"></nav>
+
+<main id="lab">
+  <figure id="figure">
+    <div id="diagram" role="img" aria-label="系統圖：上面是 shell、rtc、root 三個一般程式，中間是核心，下面是鍵盤、記憶體和時鐘晶片"></div>
+  </figure>
+  <section id="panel" aria-label="這一步">
+    <p id="command"></p>
+    <p id="where"></p>
+    <div id="say" aria-live="polite"></div>
+    <div id="extra"></div>
+    <div id="controls">
+      <button type="button" id="back">上一步</button>
+      <button type="button" id="play" class="main">開始</button>
+      <button type="button" id="next">下一步</button>
+      <input type="range" id="seek" min="0" value="0" aria-label="跳到第幾步">
+    </div>
+    <pre id="code" hidden></pre>
+  </section>
+  <section id="terminal" hidden aria-label="真的 micro-os">
+    <p>這裡接著真的 micro-os，正在你的電腦上跑。點一下黑色的地方就能打字，打 <kbd>help</kbd> 看全部命令。</p>
+    <div id="screen"></div>
+    <button type="button" id="restart" hidden>重新開機</button>
+  </section>
+</main>
+
+<section id="glossary">
+  <h2>十二個詞：沒有它會怎樣</h2>
+  <p>四個案例裡會碰到的詞。點一個，左邊先演沒有它的樣子，右邊再演有它的樣子。</p>
+  <ul id="animated"></ul>
+  <h2>其他的詞</h2>
+  <p>讀原始碼和教學時會碰到，點開才有說明，不用先看。</p>
+  <div id="others"></div>
+</section>
+
+<footer>
+  <h2>這些數字和畫面哪裡來的</h2>
+  <p>四個案例是在 QEMU（用軟體做出來的一台電腦）裡真的執行，由核心一件一件記下來的。時間也是那時候量的，包含記錄本身花的時間，所以只能看先後和大概的差距，不能當成 ARM 晶片的效能。動畫放慢了幾百倍。排程、按鍵，和 shell 事前確認時鐘服務在不在的幾次問答沒有畫。</p>
+  <p>標「示意」的那一半沒有真的執行過，是用來對照的。</p>
+  <p>想自己打字、真的弄壞它：<a href="https://github.com/JiaChangGit/micro-os">下載原始碼</a>，執行 <code>make play</code>。原始碼是 MIT 授權。</p>
+</footer>
+
+<dialog id="term" aria-labelledby="term-name">
+  <form method="dialog"><button aria-label="關閉">關閉</button></form>
+  <h2 id="term-name"></h2>
+  <p id="term-is"></p>
+  <p id="term-when"></p>
+  <div id="pair">
+    <section><h3>沒有它<small>示意</small></h3><svg></svg><p aria-live="polite"></p><button type="button">再演一次</button></section>
+    <section><h3>有它<small>micro-os 的做法</small></h3><svg></svg><p aria-live="polite"></p><button type="button">再演一次</button></section>
+  </div>
+</dialog>
+<div id="hint" popover></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

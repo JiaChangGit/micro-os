@@ -1,6 +1,6 @@
 # 重點報告
 
-在 QEMU 上執行的單核心 AArch64 微核心。三個固定的 EL0 task 分別負責監督、時鐘服務（PL031 RTC）和 client。`make play` 是可以打字的互動模式，由 shell 取代 client，連 shell 自己當掉也會被重啟。核心提供位址隔離、timer 搶占、同步 RPC、中斷通知，以及服務的重啟。第一次接觸這個題目，先讀 [README](../README.md)。
+在 QEMU 上執行的單核心 AArch64 微核心。三個固定的 EL0 task 分別負責監督、時鐘服務（PL031 RTC）和 client。`make play` 是可以打字的互動模式，由 shell 取代 client，連 shell 自己當掉也會被重啟；核心把每件事送給網頁，畫成一步一步的動畫。同一個網頁[放在網路上](https://jiachanggit.github.io/micro-os/)，播放錄好的四個案例。核心提供位址隔離、timer 搶占、同步 RPC、中斷通知，以及服務的重啟。第一次接觸這個題目，先讀 [README](../README.md)。
 
 ## 要解決的問題
 
